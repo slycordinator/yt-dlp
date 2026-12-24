@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import optparse
@@ -12,8 +12,8 @@ import optparse
 import yt_dlp
 from yt_dlp.utils import shell_quote
 
-FISH_COMPLETION_FILE = 'completions/fish/yt-dlp.fish'
-FISH_COMPLETION_TEMPLATE = 'devscripts/fish-completion.in'
+FISH_COMPLETION_FILE = Path('completions/fish/yt-dlp.fish')
+FISH_COMPLETION_TEMPLATE = Path('devscripts/fish-completion.in')
 
 EXTRA_ARGS = {
     'remux-video': ['--arguments', 'mp4 mkv', '--exclusive'],
@@ -41,10 +41,10 @@ def build_completion(opt_parser):
             complete_cmd.extend(EXTRA_ARGS.get(long_option, []))
             commands.append(shell_quote(complete_cmd))
 
-    with open(FISH_COMPLETION_TEMPLATE) as f:
+    with FISH_COMPLETION_TEMPLATE.open() as f:
         template = f.read()
     filled_template = template.replace('{{commands}}', '\n'.join(commands))
-    with open(FISH_COMPLETION_FILE, 'w') as f:
+    with FISH_COMPLETION_FILE.open('w') as f:
         f.write(filled_template)
 
 
