@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(ROOT_DIR))
 
 
-import os.path
 import re
 
 from devscripts.utils import (
@@ -17,8 +18,7 @@ from devscripts.utils import (
     write_file,
 )
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-README_FILE = os.path.join(ROOT_DIR, 'README.md')
+README_FILE = ROOT_DIR / 'README.md'
 
 PREFIX = r'''%yt-dlp(1)
 
