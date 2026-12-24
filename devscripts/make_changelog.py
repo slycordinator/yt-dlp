@@ -1,10 +1,11 @@
+#!/usr/bin/env python3
 from __future__ import annotations
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import enum
 import itertools
@@ -14,7 +15,6 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 from devscripts.utils import read_file, run_process, write_file
 
