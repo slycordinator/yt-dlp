@@ -1,7 +1,10 @@
-import os
-import sys
+#!/usr/bin/env python3
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Allow direct execution
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import datetime as dt
 import json
