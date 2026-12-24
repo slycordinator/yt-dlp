@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import yt_dlp
 
-ZSH_COMPLETION_FILE = 'completions/zsh/_yt-dlp'
-ZSH_COMPLETION_TEMPLATE = 'devscripts/zsh-completion.in'
+ZSH_COMPLETION_FILE = Path('completions/zsh/_yt-dlp')
+ZSH_COMPLETION_TEMPLATE = Path('devscripts/zsh-completion.in')
 
 
 def build_completion(opt_parser):
@@ -42,14 +42,14 @@ def build_completion(opt_parser):
 
     flags = [opt.get_opt_string() for opt in opts]
 
-    with open(ZSH_COMPLETION_TEMPLATE) as f:
+    with ZSH_COMPLETION_TEMPLATE).open() as f:
         template = f.read()
 
     template = template.replace('{{fileopts}}', '|'.join(fileopts))
     template = template.replace('{{diropts}}', '|'.join(diropts))
     template = template.replace('{{flags}}', ' '.join(flags))
 
-    with open(ZSH_COMPLETION_FILE, 'w') as f:
+    with ZSH_COMPLETION_FILE.open('w') as f:
         f.write(template)
 
 
