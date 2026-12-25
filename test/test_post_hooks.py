@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 from test.helper import get_params, is_download_test, try_rm
@@ -50,11 +50,11 @@ class TestPostHooks(unittest.TestCase):
         self.assertRaises(DownloadError, ydl.download, [TEST_ID])
 
     def hook_one(self, filename):
-        self.stored_name_1, _ = os.path.splitext(os.path.basename(filename))
+        self.stored_name_1 = Path(filename).stem
         self.files.append(filename)
 
     def hook_two(self, filename):
-        self.stored_name_2, _ = os.path.splitext(os.path.basename(filename))
+        self.stored_name_2 = Path(filename).stem
         self.files.append(filename)
 
     def hook_three(self, filename):
