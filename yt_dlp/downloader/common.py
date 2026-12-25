@@ -6,6 +6,7 @@ import random
 import re
 import threading
 import time
+from pathlib import Path
 
 from ..minicurses import (
     BreaklineStatusPrinter,
@@ -174,8 +175,9 @@ class FileDownloader:
 
     @staticmethod
     def filesize_or_none(unencoded_filename):
-        if os.path.isfile(unencoded_filename):
-            return os.path.getsize(unencoded_filename)
+        unencoded_filename = Path(unencoded_filename)
+        if unencoded_filename.is_file():
+            return unencoded_filename.stat().st_size
         return 0
 
     @staticmethod
@@ -216,18 +218,20 @@ class FileDownloader:
 
     def temp_name(self, filename):
         """Returns a temporary filename for the given filename."""
-        if self.params.get('nopart', False) or filename == '-' or \
-                (os.path.exists(filename) and not os.path.isfile(filename)):
+        filename = Path(filename)
+        if self.params.get('nopart', False) or filename == Path('-') or \
+                (filename.exists() and not filename.is_file()):
             return filename
-        return filename + '.part'
+        return f'{filename}.part'
 
     def undo_temp_name(self, filename):
-        if filename.endswith('.part'):
-            return filename[:-len('.part')]
+        filename = Path(filename)
+        if filename.suffix == '.part':
+            return filename.with_suffix('')
         return filename
 
     def ytdl_filename(self, filename):
-        return filename + '.ytdl'
+        return Path(f'{Path(filename)}.ytdl')
 
     def wrap_file_access(action, *, fatal=False):
         def error_callback(err, count, retries, *, fd):
@@ -258,20 +262,22 @@ class FileDownloader:
 
     @wrap_file_access('remove')
     def try_remove(self, filename):
-        if os.path.isfile(filename):
-            os.remove(filename)
+        Path(filename).unlink(missing_ok=True)
 
     @wrap_file_access('rename')
     def try_rename(self, old_filename, new_filename):
+        old_filename = Path(old_filename)
+        new_filename = Path(new_filename)
         if old_filename == new_filename:
             return
-        os.replace(old_filename, new_filename)
+        old_filename.replace(new_filename)
 
     def try_utime(self, filename, last_modified_hdr):
         """Try to set the last-modified time of the given file."""
+        filename = Path(filename)
         if last_modified_hdr is None:
             return
-        if not os.path.isfile(filename):
+        if not filename.is_file():
             return
         timestr = last_modified_hdr
         if timestr is None:
@@ -431,25 +437,26 @@ class FileDownloader:
         """Download to a filename using the info from info_dict
         Return True on success and False otherwise
         """
+        filename = Path(filename)
         nooverwrites_and_exists = (
             not self.params.get('overwrites', True)
-            and os.path.exists(filename)
+            and filename.exists()
         )
 
         if not hasattr(filename, 'write'):
             continuedl_and_exists = (
                 self.params.get('continuedl', True)
-                and os.path.isfile(filename)
+                and filename.is_file()
                 and not self.params.get('nopart', False)
             )
 
             # Check file already present
-            if filename != '-' and (nooverwrites_and_exists or continuedl_and_exists):
+            if filename != Path('-') and (nooverwrites_and_exists or continuedl_and_exists):
                 self.report_file_already_downloaded(filename)
                 self._hook_progress({
                     'filename': filename,
                     'status': 'finished',
-                    'total_bytes': os.path.getsize(filename),
+                    'total_bytes': filename.stat().st_size,
                 }, info_dict)
                 self._finish_multiline_status()
                 return True, False
@@ -504,7 +511,7 @@ class FileDownloader:
             return
 
         if exe is None:
-            exe = os.path.basename(args[0])
+            exe = Path(args[0]).name
 
         self.write_debug(f'{exe} command line: {shell_quote(args)}')
 
