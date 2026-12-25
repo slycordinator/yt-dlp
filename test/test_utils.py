@@ -3,8 +3,9 @@
 # Allow direct execution
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import contextlib
@@ -2146,7 +2147,7 @@ Line 1
                             self.assertFalse(testing_write, f'{test_mode} is not blocked by {lock_mode}')
         finally:
             with contextlib.suppress(OSError):
-                os.remove(FILE)
+                Path(FILE).unlink()
 
     def test_determine_file_encoding(self):
         self.assertEqual(determine_file_encoding(b''), (None, 0))
