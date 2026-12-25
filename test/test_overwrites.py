@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pathlib import Path
+
+root_dir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root_dir))
 
 
 import subprocess
 
 from test.helper import is_download_test, try_rm
 
-root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-download_file = os.path.join(root_dir, 'test.webm')
+download_file = root_dir / 'test.webm'
 
 
 @is_download_test
 class TestOverwrites(unittest.TestCase):
     def setUp(self):
         # create an empty file
-        open(download_file, 'a').close()
+        download_file.open('a').close()
 
     def test_default_overwrites(self):
         outp = subprocess.Popen(
@@ -32,7 +33,7 @@ class TestOverwrites(unittest.TestCase):
         sout, _ = outp.communicate()
         self.assertTrue(b'has already been downloaded' in sout)
         # if the file has no content, it has not been redownloaded
-        self.assertTrue(os.path.getsize(download_file) < 1)
+        self.assertTrue(download_file.stat().st_size < 1)
 
     def test_yes_overwrites(self):
         outp = subprocess.Popen(
@@ -44,10 +45,10 @@ class TestOverwrites(unittest.TestCase):
         sout, _ = outp.communicate()
         self.assertTrue(b'has already been downloaded' not in sout)
         # if the file has no content, it has not been redownloaded
-        self.assertTrue(os.path.getsize(download_file) > 1)
+        self.assertTrue(download_file.stat().st_size > 1)
 
     def tearDown(self):
-        try_rm(os.path.join(root_dir, 'test.webm'))
+        try_rm(download_file)
 
 
 if __name__ == '__main__':
