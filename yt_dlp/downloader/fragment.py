@@ -188,7 +188,7 @@ class FragmentFD(FileDownloader):
         })
 
         if self.__do_ytdl_file(ctx):
-            ytdl_file_exists = os.path.isfile(self.ytdl_filename(ctx['filename']))
+            ytdl_file_exists = self.ytdl_filename(ctx['filename']).is_file()
             continuedl = self.params.get('continuedl', True)
             if continuedl and ytdl_file_exists:
                 self._read_ytdl_file(ctx)
