@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import math
 

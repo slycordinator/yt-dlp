@@ -7,10 +7,9 @@ import sys
 
 if __package__ is None and not getattr(sys, 'frozen', False):
     # direct call of __main__.py
-    import os.path
-    path = os.path.realpath(os.path.abspath(__file__))
-    sys.path.insert(0, os.path.dirname(os.path.dirname(path)))
-
+    from pathlib import Path
+    path = Path(__file__).resolve()
+    sys.path.insert(0, str(path.parent.parent))
 import yt_dlp
 
 if __name__ == '__main__':
