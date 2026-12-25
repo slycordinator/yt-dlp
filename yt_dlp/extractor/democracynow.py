@@ -1,4 +1,4 @@
-import os.path
+import pathlib
 import re
 import urllib.parse
 
@@ -53,7 +53,8 @@ class DemocracynowIE(InfoExtractor):
             if not media_url:
                 continue
             media_url = re.sub(r'\?.*', '', urllib.parse.urljoin(url, media_url))
-            video_id = video_id or remove_start(os.path.splitext(url_basename(media_url))[0], 'dn')
+            base_name = pathlib.Path(url_basename(media_url)).with_suffix('').name
+            video_id = video_id or remove_start(base_name, 'dn')
             formats.append({
                 'url': media_url,
                 'vcodec': 'none' if key == 'audio' else None,

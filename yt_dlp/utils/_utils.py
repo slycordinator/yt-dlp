@@ -2001,7 +2001,7 @@ def get_domain(url):
     return remove_start(urllib.parse.urlparse(url).netloc, 'www.') or None
 
 
-def url_basename(url):
+def url_basename(url: str):
     path = urllib.parse.urlparse(url).path
     return path.strip('/').split('/')[-1]
 

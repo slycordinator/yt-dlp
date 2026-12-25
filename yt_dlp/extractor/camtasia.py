@@ -1,4 +1,4 @@
-import os
+import pathlib
 import urllib.parse
 
 from .common import InfoExtractor
@@ -58,7 +58,7 @@ class CamtasiaEmbedIE(InfoExtractor):
                 continue
 
             entries.append({
-                'id': os.path.splitext(url_n.text.rpartition('/')[2])[0],
+                'id': pathlib.Path(url_n.text).with_suffix('').name,
                 'title': f'{title} - {n.tag}',
                 'url': urllib.parse.urljoin(url, url_n.text),
                 'duration': float_or_none(n.find('./duration').text),

@@ -1,7 +1,7 @@
-import os
 import re
 import subprocess
 import time
+from pathlib import Path
 
 from .common import FileDownloader
 from ..utils import (
@@ -175,14 +175,14 @@ class RtmpFD(FileDownloader):
             return False
 
         while retval in (RD_INCOMPLETE, RD_FAILED) and not test and not live:
-            prevsize = os.path.getsize(tmpfilename)
+            prevsize = Path(tmpfilename).stat().st_size
             self.to_screen(f'[rtmpdump] Downloaded {prevsize} bytes')
             time.sleep(5.0)  # This seems to be needed
             args = [*basic_args, '--resume']
             if retval == RD_FAILED:
                 args += ['--skip', '1']
             retval = run_rtmpdump(args)
-            cursize = os.path.getsize(tmpfilename)
+            cursize = Path(tmpfilename).stat().st_size
             if prevsize == cursize and retval == RD_FAILED:
                 break
             # Some rtmp streams seem abort after ~ 99.8%. Don't complain for those
@@ -191,7 +191,7 @@ class RtmpFD(FileDownloader):
                 retval = RD_SUCCESS
                 break
         if retval == RD_SUCCESS or (test and retval == RD_INCOMPLETE):
-            fsize = os.path.getsize(tmpfilename)
+            fsize = Path(tmpfilename).stat().st_size
             self.to_screen(f'[rtmpdump] Downloaded {fsize} bytes')
             self.try_rename(tmpfilename, filename)
             self._hook_progress({

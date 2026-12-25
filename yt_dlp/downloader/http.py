@@ -1,6 +1,6 @@
-import os
 import random
 import time
+from pathlib import Path
 
 from .common import FileDownloader
 from ..networking import Request
@@ -35,8 +35,8 @@ class HttpFD(FileDownloader):
             __delattr__ = dict.__delitem__
 
         ctx = DownloadContext()
-        ctx.filename = filename
-        ctx.tmpfilename = self.temp_name(filename)
+        ctx.filename = Path(filename)
+        ctx.tmpfilename = Path(self.temp_name(filename))
         ctx.stream = None
 
         # Disable compression
@@ -58,8 +58,8 @@ class HttpFD(FileDownloader):
 
         if self.params.get('continuedl', True):
             # Establish possible resume length
-            if os.path.isfile(ctx.tmpfilename):
-                ctx.resume_len = os.path.getsize(ctx.tmpfilename)
+            if ctx.tmpfilename.is_file():
+                ctx.resume_len = ctx.tmpfilename.stat().st_size
 
         ctx.is_resume = ctx.resume_len > 0
 
@@ -240,7 +240,7 @@ class HttpFD(FileDownloader):
                     ctx.resume_len = byte_counter
                 else:
                     try:
-                        ctx.resume_len = os.path.getsize(ctx.tmpfilename)
+                        ctx.resume_len = ctx.tmpfilename.stat().st_size
                     except FileNotFoundError:
                         ctx.resume_len = 0
                 raise RetryDownload(e)
