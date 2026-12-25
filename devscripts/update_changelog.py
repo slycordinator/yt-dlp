@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from devscripts.make_changelog import create_changelog, create_parser
 from devscripts.utils import read_file, read_version, write_file
