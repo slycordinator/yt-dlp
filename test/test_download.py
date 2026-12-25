@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import collections
@@ -154,10 +154,10 @@ def generator(test_case, tname):
             if tcs is None:
                 tcs = test_cases
             for tc in tcs:
-                tc_filename = get_tc_filename(tc)
+                tc_filename = Path(get_tc_filename(tc))
                 try_rm(tc_filename)
-                try_rm(tc_filename + '.part')
-                try_rm(os.path.splitext(tc_filename)[0] + '.info.json')
+                try_rm(Path(f'{tc_filename}.part'))
+                try_rm(tc_filename.with_suffix('.info.json'))
         try_rm_tcs_files()
         try:
             test_url = test_case['url']
@@ -230,15 +230,15 @@ def generator(test_case, tname):
                 if tc_res_dict.get('_type', 'video') != 'video':
                     continue
                 # Now, check downloaded file consistency
-                tc_filename = get_tc_filename(tc)
+                tc_filename = Path(get_tc_filename(tc))
                 if not test_case.get('params', {}).get('skip_download', False):
-                    self.assertTrue(os.path.exists(tc_filename), msg='Missing file ' + tc_filename)
-                    self.assertTrue(tc_filename in finished_hook_called)
+                    self.assertTrue(tc_filename.exists(), msg=f'Missing file {tc_filename}')
+                    self.assertTrue(str(tc_filename) in finished_hook_called)
                     expected_minsize = tc.get('file_minsize', 10000)
                     if expected_minsize is not None:
                         if params.get('test'):
                             expected_minsize = max(expected_minsize, 10000)
-                        got_fsize = os.path.getsize(tc_filename)
+                        got_fsize = tc_filename.stat().st_size
                         self.assertGreaterEqual(
                             got_fsize, expected_minsize,
                             f'Expected {tc_filename} to be at least {format_bytes(expected_minsize)}, '
@@ -248,11 +248,11 @@ def generator(test_case, tname):
                         self.assertEqual(tc['md5'], md5_for_file)
                 # Finally, check test cases' data again but this time against
                 # extracted data from info JSON file written during processing
-                info_json_fn = os.path.splitext(tc_filename)[0] + '.info.json'
+                info_json_fn = tc_filename.with_suffix('.info.json')
                 self.assertTrue(
-                    os.path.exists(info_json_fn),
+                    info_json_fn.exists(),
                     f'Missing info file {info_json_fn}')
-                with open(info_json_fn, encoding='utf-8') as infof:
+                with info_json_fn.open(encoding='utf-8') as infof:
                     info_dict = json.load(infof)
                 expect_info_dict(self, info_dict, tc.get('info_dict', {}))
         finally:
