@@ -3,7 +3,6 @@ import collections
 import contextlib
 import datetime as dt
 import functools
-import glob
 import hashlib
 import http.cookiejar
 import http.cookies
@@ -19,6 +18,7 @@ import tempfile
 import time
 import urllib.request
 from enum import Enum, auto
+from pathlib import Path
 
 from .aes import (
     aes_cbc_decrypt_bytes,
@@ -138,7 +138,7 @@ def _extract_firefox_cookies(profile, container, logger):
     elif _is_path(profile):
         search_roots = [profile]
     else:
-        search_roots = [os.path.join(path, profile) for path in _firefox_browser_dirs()]
+        search_roots = [path / profile for path in _firefox_browser_dirs()]
     search_root = ', '.join(map(repr, search_roots))
 
     cookie_database_path = _newest(_firefox_cookie_dbs(search_roots))
@@ -148,8 +148,8 @@ def _extract_firefox_cookies(profile, container, logger):
 
     container_id = None
     if container not in (None, 'none'):
-        containers_path = os.path.join(os.path.dirname(cookie_database_path), 'containers.json')
-        if not os.path.isfile(containers_path) or not os.access(containers_path, os.R_OK):
+        containers_path = cookie_database_path.parent / 'containers.json'
+        if not containers_path.is_file() or not os.access(containers_path, os.R_OK):
             raise FileNotFoundError(f'could not read containers.json in {search_root}')
         with open(containers_path, encoding='utf8') as containers:
             identities = json.load(containers).get('identities', [])
@@ -202,72 +202,82 @@ def _extract_firefox_cookies(profile, container, logger):
 
 def _firefox_browser_dirs():
     if sys.platform in ('cygwin', 'win32'):
-        yield from map(os.path.expandvars, (
-            R'%APPDATA%\Mozilla\Firefox\Profiles',
-            R'%LOCALAPPDATA%\Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles',
-        ))
+        yield from (
+            Path(os.path.expandvars(p))
+            for p in (
+                R'%APPDATA%\Mozilla\Firefox\Profiles',
+                R'%LOCALAPPDATA%\Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles',
+            )
+        )
 
     elif sys.platform == 'darwin':
-        yield os.path.expanduser('~/Library/Application Support/Firefox/Profiles')
+        yield Path.home() / 'Library/Application Support/Firefox/Profiles'
 
     else:
-        yield from map(os.path.expanduser, (
+        home = Path.home()
+
+        yield from (
             # New installations of FF147+ respect the XDG base directory specification
             # Ref: https://bugzilla.mozilla.org/show_bug.cgi?id=259356
-            os.path.join(_config_home(), 'mozilla/firefox'),
+            _config_home() / 'mozilla/firefox',
             # Existing FF version<=146 installations
-            '~/.mozilla/firefox',
+            home / '.mozilla/firefox',
             # Flatpak XDG: https://docs.flatpak.org/en/latest/conventions.html#xdg-base-directories
-            '~/.var/app/org.mozilla.firefox/config/mozilla/firefox',
-            '~/.var/app/org.mozilla.firefox/.mozilla/firefox',
+            home / '.var/app/org.mozilla.firefox/config/mozilla/firefox',
+            home / '.var/app/org.mozilla.firefox/.mozilla/firefox',
             # Snap installations do not respect the XDG base directory specification
-            '~/snap/firefox/common/.mozilla/firefox',
-        ))
+            home / 'snap/firefox/common/.mozilla/firefox',
+        )
 
 
 def _firefox_cookie_dbs(roots):
-    for root in map(os.path.abspath, roots):
-        for pattern in ('', '*/', 'Profiles/*/'):
-            yield from glob.iglob(os.path.join(root, pattern, 'cookies.sqlite'))
+    for root in roots:
+        base = Path(root).resolve()
+        for pattern in (
+            'cookies.sqlite',
+            '*/cookies.sqlite',
+            'Profiles/*/cookies.sqlite',
+        ):
+            yield from base.glob(pattern)
 
 
 def _get_chromium_based_browser_settings(browser_name):
     # https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md
     if sys.platform in ('cygwin', 'win32'):
-        appdata_local = os.path.expandvars('%LOCALAPPDATA%')
-        appdata_roaming = os.path.expandvars('%APPDATA%')
+        appdata_local = Path(os.path.expandvars('%LOCALAPPDATA%'))
+        appdata_roaming = Path(os.path.expandvars('%APPDATA%'))
         browser_dir = {
-            'brave': os.path.join(appdata_local, R'BraveSoftware\Brave-Browser\User Data'),
-            'chrome': os.path.join(appdata_local, R'Google\Chrome\User Data'),
-            'chromium': os.path.join(appdata_local, R'Chromium\User Data'),
-            'edge': os.path.join(appdata_local, R'Microsoft\Edge\User Data'),
-            'opera': os.path.join(appdata_roaming, R'Opera Software\Opera Stable'),
-            'vivaldi': os.path.join(appdata_local, R'Vivaldi\User Data'),
-            'whale': os.path.join(appdata_local, R'Naver\Naver Whale\User Data'),
+            'brave': appdata_local /  R'BraveSoftware\Brave-Browser\User Data',
+            'chrome': appdata_local /  R'Google\Chrome\User Data',
+            'chromium': appdata_local /  R'Chromium\User Data',
+            'edge': appdata_local /  R'Microsoft\Edge\User Data',
+            'opera': appdata_roaming / R'Opera Software\Opera Stable',
+            'vivaldi': appdata_local /  R'Vivaldi\User Data',
+            'whale': appdata_local /  R'Naver\Naver Whale\User Data',
         }[browser_name]
 
     elif sys.platform == 'darwin':
-        appdata = os.path.expanduser('~/Library/Application Support')
+        appdata = Path.home() / 'Library/Application Support'
         browser_dir = {
-            'brave': os.path.join(appdata, 'BraveSoftware/Brave-Browser'),
-            'chrome': os.path.join(appdata, 'Google/Chrome'),
-            'chromium': os.path.join(appdata, 'Chromium'),
-            'edge': os.path.join(appdata, 'Microsoft Edge'),
-            'opera': os.path.join(appdata, 'com.operasoftware.Opera'),
-            'vivaldi': os.path.join(appdata, 'Vivaldi'),
-            'whale': os.path.join(appdata, 'Naver/Whale'),
+            'brave': appdata / 'BraveSoftware/Brave-Browser',
+            'chrome': appdata / 'Google/Chrome',
+            'chromium': appdata / 'Chromium',
+            'edge': appdata / 'Microsoft Edge',
+            'opera': appdata / 'com.operasoftware.Opera',
+            'vivaldi': appdata / 'Vivaldi',
+            'whale': appdata / 'Naver/Whale',
         }[browser_name]
 
     else:
         config = _config_home()
         browser_dir = {
-            'brave': os.path.join(config, 'BraveSoftware/Brave-Browser'),
-            'chrome': os.path.join(config, 'google-chrome'),
-            'chromium': os.path.join(config, 'chromium'),
-            'edge': os.path.join(config, 'microsoft-edge'),
-            'opera': os.path.join(config, 'opera'),
-            'vivaldi': os.path.join(config, 'vivaldi'),
-            'whale': os.path.join(config, 'naver-whale'),
+            'brave': config / 'BraveSoftware/Brave-Browser',
+            'chrome': config / 'google-chrome',
+            'chromium': config / 'chromium',
+            'edge': config / 'microsoft-edge',
+            'opera': config / 'opera',
+            'vivaldi': config / 'vivaldi',
+            'whale': config / 'naver-whale',
         }[browser_name]
 
     # Linux keyring names can be determined by snooping on dbus while opening the browser in KDE:
@@ -302,16 +312,16 @@ def _extract_chrome_cookies(browser_name, profile, keyring, logger):
     config = _get_chromium_based_browser_settings(browser_name)
 
     if profile is None:
-        search_root = config['browser_dir']
+        search_root = Path(config['browser_dir'])
     elif _is_path(profile):
         search_root = profile
-        config['browser_dir'] = os.path.dirname(profile) if config['supports_profiles'] else profile
+        config['browser_dir'] = Path(profile).parent if config['supports_profiles'] else Path(profile)
     else:
         if config['supports_profiles']:
-            search_root = os.path.join(config['browser_dir'], profile)
+            search_root = Path(config['browser_dir']) / profile
         else:
             logger.error(f'{browser_name} does not support profiles')
-            search_root = config['browser_dir']
+            search_root = Path(config['browser_dir'])
 
     cookie_database_path = _newest(_find_files(search_root, 'Cookies', logger))
     if cookie_database_path is None:
@@ -570,20 +580,20 @@ def _extract_safari_cookies(profile, logger):
         raise ValueError(f'unsupported platform: {sys.platform}')
 
     if profile:
-        cookies_path = os.path.expanduser(profile)
-        if not os.path.isfile(cookies_path):
+        cookies_path = Path(profile).expanduser()
+        if not cookies_path.is_file():
             raise FileNotFoundError('custom safari cookies database not found')
 
     else:
-        cookies_path = os.path.expanduser('~/Library/Cookies/Cookies.binarycookies')
+        cookies_path = Path.home() / 'Library/Cookies/Cookies.binarycookies'
 
-        if not os.path.isfile(cookies_path):
+        if not cookies_path.is_file():
             logger.debug('Trying secondary cookie location')
-            cookies_path = os.path.expanduser('~/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies')
-            if not os.path.isfile(cookies_path):
+            cookies_path = Path.home() / 'Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'
+            if not cookies_path.is_file():
                 raise FileNotFoundError('could not find safari cookies database')
 
-    with open(cookies_path, 'rb') as f:
+    with cookies_path.open('rb') as f:
         cookies_data = f.read()
 
     jar = parse_safari_cookies(cookies_data, logger=logger)
@@ -1106,12 +1116,12 @@ def _decrypt_windows_dpapi(ciphertext, logger):
 
 
 def _config_home():
-    return os.environ.get('XDG_CONFIG_HOME', os.path.expanduser('~/.config'))
+    return Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
 
 
 def _open_database_copy(database_path, tmpdir):
     # cannot open sqlite databases if they are already in use (e.g. by the browser)
-    database_copy_path = os.path.join(tmpdir, 'temporary.sqlite')
+    database_copy_path = Path(tmpdir) / 'temporary.sqlite'
     shutil.copy(database_path, database_copy_path)
     conn = sqlite3.connect(database_copy_path)
     return conn.cursor()
@@ -1122,20 +1132,20 @@ def _get_column_names(cursor, table_name):
     return [row[1].decode() for row in table_info]
 
 
-def _newest(files):
-    return max(files, key=lambda path: os.lstat(path).st_mtime, default=None)
+def _newest(files: list[Path]):
+    return max(files, key=lambda path: Path(path).lstat().st_mtime, default=None)
 
 
 def _find_files(root, filename, logger):
     # if there are multiple browser profiles, take the most recently used one
     i = 0
     with _create_progress_bar(logger) as progress_bar:
-        for curr_root, _, files in os.walk(root):
-            for file in files:
+        for path in Path(root).rglob('*'):
+            if path.is_file():
                 i += 1
                 progress_bar.print(f'Searching for "{filename}": {i: 6d} files searched')
-                if file == filename:
-                    yield os.path.join(curr_root, file)
+                if path.name == filename:
+                    yield path
 
 
 def _merge_cookie_jars(jars):
