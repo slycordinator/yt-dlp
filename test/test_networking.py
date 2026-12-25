@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 from unittest.mock import MagicMock
 
@@ -9,7 +8,9 @@ import pytest
 
 from yt_dlp.networking.common import Features, DEFAULT_TIMEOUT
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import gzip
 import http.client
@@ -17,7 +18,6 @@ import http.cookiejar
 import http.server
 import io
 import logging
-import pathlib
 import random
 import ssl
 import tempfile
@@ -66,7 +66,7 @@ from yt_dlp.utils import YoutubeDLError
 from yt_dlp.utils._utils import _YDLLogger as FakeLogger
 from yt_dlp.utils.networking import HTTPHeaderDict, std_headers
 
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+TEST_DIR = Path(__file__).resolve().parent
 
 
 class HTTPTestRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -309,7 +309,7 @@ class TestRequestHandlerBase:
         cls.http_server_thread.start()
 
         # HTTPS server
-        certfn = os.path.join(TEST_DIR, 'testcert.pem')
+        certfn = TEST_DIR / 'testcert.pem'
         cls.https_httpd = http.server.ThreadingHTTPServer(
             ('127.0.0.1', 0), HTTPTestRequestHandler)
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -361,7 +361,7 @@ class TestHTTPRequestHandler(TestRequestHandlerBase):
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.maximum_version = ssl.TLSVersion.TLSv1_2
         sslctx.set_ciphers('SHA1:AESCCM:aDSS:eNULL:aNULL')
-        sslctx.load_cert_chain(os.path.join(TEST_DIR, 'testcert.pem'), None)
+        sslctx.load_cert_chain(TEST_DIR / 'testcert.pem', None)
         https_httpd.socket = sslctx.wrap_socket(https_httpd.socket, server_side=True)
         https_port = http_server_port(https_httpd)
         https_server_thread = threading.Thread(target=https_httpd.serve_forever)
@@ -386,7 +386,7 @@ class TestHTTPRequestHandler(TestRequestHandlerBase):
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.maximum_version = ssl.TLSVersion.TLSv1_2
         sslctx.set_ciphers('SHA1:AESCCM:aDSS:eNULL:aNULL')
-        sslctx.load_cert_chain(os.path.join(TEST_DIR, 'testcert.pem'), None)
+        sslctx.load_cert_chain(TEST_DIR / 'testcert.pem', None)
         https_httpd.socket = sslctx.wrap_socket(https_httpd.socket, server_side=True)
         https_port = http_server_port(https_httpd)
         https_server_thread = threading.Thread(target=https_httpd.serve_forever)
@@ -793,9 +793,9 @@ class TestHTTPRequestHandler(TestRequestHandlerBase):
 class TestClientCertificate:
     @classmethod
     def setup_class(cls):
-        certfn = os.path.join(TEST_DIR, 'testcert.pem')
-        cls.certdir = os.path.join(TEST_DIR, 'testdata', 'certificate')
-        cacertfn = os.path.join(cls.certdir, 'ca.crt')
+        certfn = TEST_DIR / 'testcert.pem'
+        cls.certdir = TEST_DIR / 'testdata' / 'certificate'
+        cacertfn = cls.certdir / 'ca.crt'
         cls.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), HTTPTestRequestHandler)
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.verify_mode = ssl.CERT_REQUIRED
@@ -818,25 +818,25 @@ class TestClientCertificate:
 
     def test_certificate_combined_nopass(self, handler):
         self._run_test(handler, client_cert={
-            'client_certificate': os.path.join(self.certdir, 'clientwithkey.crt'),
+            'client_certificate': self.certdir / 'clientwithkey.crt',
         })
 
     def test_certificate_nocombined_nopass(self, handler):
         self._run_test(handler, client_cert={
-            'client_certificate': os.path.join(self.certdir, 'client.crt'),
-            'client_certificate_key': os.path.join(self.certdir, 'client.key'),
+            'client_certificate': self.certdir / 'client.crt',
+            'client_certificate_key': self.certdir / 'client.key',
         })
 
     def test_certificate_combined_pass(self, handler):
         self._run_test(handler, client_cert={
-            'client_certificate': os.path.join(self.certdir, 'clientwithencryptedkey.crt'),
+            'client_certificate': self.certdir / 'clientwithencryptedkey.crt',
             'client_certificate_password': 'foobar',
         })
 
     def test_certificate_nocombined_pass(self, handler):
         self._run_test(handler, client_cert={
-            'client_certificate': os.path.join(self.certdir, 'client.crt'),
-            'client_certificate_key': os.path.join(self.certdir, 'clientencrypted.key'),
+            'client_certificate': self.certdir / 'client.crt',
+            'client_certificate_key': self.certdir / 'clientencrypted.key',
             'client_certificate_password': 'foobar',
         })
 
@@ -927,7 +927,7 @@ class TestUrllibRequestHandler(TestRequestHandlerBase):
         tf = tempfile.NamedTemporaryFile(delete=False)
         tf.write(b'foobar')
         tf.close()
-        req = Request(pathlib.Path(tf.name).as_uri())
+        req = Request(Path(tf.name).as_uri())
         with handler() as rh:
             with pytest.raises(UnsupportedRequest):
                 rh.validate(req)
@@ -944,7 +944,7 @@ class TestUrllibRequestHandler(TestRequestHandlerBase):
             # Should automatically close the underlying file object
             assert res.fp.closed
 
-        os.unlink(tf.name)
+        Path(tf.name).unlink()
 
     def test_data_uri_auto_close(self, handler):
         with handler() as rh:
