@@ -16,10 +16,10 @@ try:
 except ImportError:
     certifi = None
 else:
-    from os.path import exists as _path_exists
+    from pathlib import Path
 
     # The certificate may not be bundled in executable
-    if not _path_exists(certifi.where()):
+    if not Path(certifi.where()).exists():
         certifi = None
 
 
