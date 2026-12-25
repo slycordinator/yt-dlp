@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import collections
 
 from test.helper import gettestcases
-from yt_dlp.extractor import FacebookIE, YoutubeIE, gen_extractors
+from yt_dlp.extractor import gen_extractors
+from yt_dlp.extractor._extractors import FacebookIE, YoutubeIE
 
 
 class TestAllURLsMatching(unittest.TestCase):

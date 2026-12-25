@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 from test.helper import FakeYDL, is_download_test, md5
-from yt_dlp.extractor import (
+from yt_dlp.extractor._extractors import (
     NPOIE,
     NRKTVIE,
     PBSIE,

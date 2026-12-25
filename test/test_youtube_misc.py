@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
-from yt_dlp.extractor import YoutubeIE
+from yt_dlp.extractor._extractors import YoutubeIE
 from yt_dlp.extractor.youtube._base import YoutubeBaseInfoExtractor
 
 
