@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+rootDir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(rootDir))
 
 
 import contextlib
@@ -13,8 +14,7 @@ import subprocess
 
 from yt_dlp.utils import Popen
 
-rootDir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAZY_EXTRACTORS = 'yt_dlp/extractor/lazy_extractors.py'
+LAZY_EXTRACTORS = Path('yt_dlp/extractor/lazy_extractors.py')
 
 
 class TestExecution(unittest.TestCase):
@@ -47,7 +47,7 @@ class TestExecution(unittest.TestCase):
         try:
             subprocess.check_call([sys.executable, 'devscripts/make_lazy_extractors.py', LAZY_EXTRACTORS],
                                   cwd=rootDir, stdout=subprocess.DEVNULL)
-            self.assertTrue(os.path.exists(LAZY_EXTRACTORS))
+            self.assertTrue(LAZY_EXTRACTORS.exists())
 
             _, stderr = self.run_yt_dlp(opts=('-s', 'test:'))
             # `MIN_RECOMMENDED` emits a deprecated feature warning for deprecated Python versions
@@ -58,7 +58,7 @@ class TestExecution(unittest.TestCase):
             subprocess.check_call([sys.executable, 'test/test_all_urls.py'], cwd=rootDir, stdout=subprocess.DEVNULL)
         finally:
             with contextlib.suppress(OSError):
-                os.remove(LAZY_EXTRACTORS)
+                LAZY_EXTRACTORS.unlink()
 
 
 if __name__ == '__main__':
