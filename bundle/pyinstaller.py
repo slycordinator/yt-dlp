@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import platform
 
@@ -35,7 +35,7 @@ def main():
     name, final_file = exe(onedir)
     print(f'Building yt-dlp v{version} for {OS_NAME} {platform.machine()} with options {opts}')
     print('Remember to update the version using  "devscripts/update-version.py"')
-    if not os.path.isfile('yt_dlp/extractor/lazy_extractors.py'):
+    if not Path('yt_dlp/extractor/lazy_extractors.py').is_file():
         print('WARNING: Building without lazy_extractors. Run  '
               '"devscripts/make_lazy_extractors.py"  to build lazy extractors', file=sys.stderr)
     print(f'Destination: {final_file}\n')
