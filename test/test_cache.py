@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import shutil
@@ -15,24 +15,23 @@ from yt_dlp.cache import Cache
 
 
 def _is_empty(d):
-    return not bool(os.listdir(d))
+    return not any(Path(d).iterdir())
 
 
 def _mkdir(d):
-    if not os.path.exists(d):
-        os.mkdir(d)
+    Path(d).mkdir(exist_ok=True)
 
 
 class TestCache(unittest.TestCase):
     def setUp(self):
-        TEST_DIR = os.path.dirname(os.path.abspath(__file__))
-        TESTDATA_DIR = os.path.join(TEST_DIR, 'testdata')
+        TEST_DIR = Path(__file__).resolve().parent
+        TESTDATA_DIR = TEST_DIR / 'testdata'
         _mkdir(TESTDATA_DIR)
-        self.test_dir = os.path.join(TESTDATA_DIR, 'cache_test')
+        self.test_dir = TESTDATA_DIR / 'cache_test'
         self.tearDown()
 
     def tearDown(self):
-        if os.path.exists(self.test_dir):
+        if self.test_dir.exists():
             shutil.rmtree(self.test_dir)
 
     def test_cache(self):
@@ -49,7 +48,7 @@ class TestCache(unittest.TestCase):
         self.assertEqual(c.load('test_cache', 'y'), None)
         self.assertEqual(c.load('test_cache2', 'k.'), None)
         c.remove()
-        self.assertFalse(os.path.exists(self.test_dir))
+        self.assertFalse(self.test_dir.exists())
         self.assertEqual(c.load('test_cache', 'k.'), None)
 
 
