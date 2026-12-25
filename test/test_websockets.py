@@ -10,7 +10,9 @@ import pytest
 from test.helper import verify_address_availability
 from yt_dlp.networking.common import Features, DEFAULT_TIMEOUT
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import http.client
 import http.cookiejar
@@ -35,7 +37,7 @@ from yt_dlp.networking.exceptions import (
 from yt_dlp.utils.traversal import traverse_obj
 from yt_dlp.utils.networking import HTTPHeaderDict
 
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+TEST_DIR = Path(__file__).resolve().parent
 
 
 pytestmark = pytest.mark.handler_flaky(
@@ -94,18 +96,18 @@ def create_ws_websocket_server():
 
 
 def create_wss_websocket_server():
-    certfn = os.path.join(TEST_DIR, 'testcert.pem')
+    certfn = TEST_DIR / 'testcert.pem'
     sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     sslctx.load_cert_chain(certfn, None)
     return create_websocket_server(ssl=sslctx)
 
 
-MTLS_CERT_DIR = os.path.join(TEST_DIR, 'testdata', 'certificate')
+MTLS_CERT_DIR = TEST_DIR / 'testdata' / 'certificate'
 
 
 def create_mtls_wss_websocket_server():
-    certfn = os.path.join(TEST_DIR, 'testcert.pem')
-    cacertfn = os.path.join(MTLS_CERT_DIR, 'ca.crt')
+    certfn = TEST_DIR / 'testcert.pem'
+    cacertfn = MTLS_CERT_DIR / 'ca.crt'
 
     sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     sslctx.verify_mode = ssl.CERT_REQUIRED
@@ -116,7 +118,7 @@ def create_mtls_wss_websocket_server():
 
 
 def create_legacy_wss_websocket_server():
-    certfn = os.path.join(TEST_DIR, 'testcert.pem')
+    certfn = TEST_DIR / 'testcert.pem'
     sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     sslctx.maximum_version = ssl.TLSVersion.TLSv1_2
     sslctx.set_ciphers('SHA1:AESCCM:aDSS:eNULL:aNULL')
@@ -363,18 +365,18 @@ class TestWebsSocketRequestHandlerConformance:
             assert 'x-TeSt2' in headers
 
     @pytest.mark.parametrize('client_cert', (
-        {'client_certificate': os.path.join(MTLS_CERT_DIR, 'clientwithkey.crt')},
+        {'client_certificate': MTLS_CERT_DIR / 'clientwithkey.crt'},
         {
-            'client_certificate': os.path.join(MTLS_CERT_DIR, 'client.crt'),
-            'client_certificate_key': os.path.join(MTLS_CERT_DIR, 'client.key'),
+            'client_certificate': MTLS_CERT_DIR / 'client.crt',
+            'client_certificate_key': MTLS_CERT_DIR / 'client.key',
         },
         {
-            'client_certificate': os.path.join(MTLS_CERT_DIR, 'clientwithencryptedkey.crt'),
+            'client_certificate': MTLS_CERT_DIR / 'clientwithencryptedkey.crt',
             'client_certificate_password': 'foobar',
         },
         {
-            'client_certificate': os.path.join(MTLS_CERT_DIR, 'client.crt'),
-            'client_certificate_key': os.path.join(MTLS_CERT_DIR, 'clientencrypted.key'),
+            'client_certificate': MTLS_CERT_DIR / 'client.crt',
+            'client_certificate_key': MTLS_CERT_DIR / 'clientencrypted.key',
             'client_certificate_password': 'foobar',
         },
     ))
