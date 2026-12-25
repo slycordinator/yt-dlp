@@ -44,6 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree
+from pathlib import Path
 
 from . import traversal
 
@@ -192,8 +193,9 @@ def preferredencoding():
 def write_json_file(obj, fn):
     """ Encode obj as JSON and write it to fn, atomically if possible """
 
+    fn = Path(fn)
     tf = tempfile.NamedTemporaryFile(
-        prefix=f'{os.path.basename(fn)}.', dir=os.path.dirname(fn),
+        prefix=f'{fn.name}.', dir=fn.parent,
         suffix='.tmp', delete=False, mode='w', encoding='utf-8')
 
     try:
@@ -773,7 +775,7 @@ def extract_basic_auth(url):
 
 def expand_path(s):
     """Expand shell variables and ~"""
-    return os.path.expandvars(compat_expanduser(s))
+    return Path(os.path.expandvars(compat_expanduser(s)))
 
 
 def orderedSet(iterable, *, lazy=False):
@@ -902,9 +904,9 @@ class Popen(subprocess.Popen):
         super().__init__(args, *remaining, env=env, shell=shell, **kwargs, startupinfo=self._startupinfo)
 
     def __comspec(self):
-        comspec = os.environ.get('ComSpec') or os.path.join(
-            os.environ.get('SystemRoot', ''), 'System32', 'cmd.exe')
-        if os.path.isabs(comspec):
+        comspec = os.environ.get('ComSpec') or Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'cmd.exe'
+        comspec = Path(comspec)
+        if comspec.is_absolute():
             return comspec
         raise FileNotFoundError('shell not found: neither %ComSpec% nor %SystemRoot% is set')
 
@@ -2151,7 +2153,9 @@ def parse_duration(s):
 
 
 def _change_extension(prepend, filename, ext, expected_real_ext=None, *, _allowed_exts=()):
-    name, real_ext = os.path.splitext(filename)
+    filepath = Path(filename)
+    name = filepath.with_suffix('')
+    real_ext = filepath.suffix
 
     if not expected_real_ext or real_ext[1:] == expected_real_ext:
         filename = name
@@ -4493,7 +4497,7 @@ def write_xattr(path, key, value):
     # http://en.wikipedia.org/wiki/NTFS#Alternate_data_streams_.28ADS.29
     if os.name == 'nt':
         assert ':' not in key
-        assert os.path.exists(path)
+        assert Path(path).exists()
 
         try:
             with open(f'{path}:{key}', 'wb') as f:
@@ -4658,7 +4662,7 @@ def iri_to_uri(iri, *, allowed_schemes=('http', 'https')):
 def to_high_limit_path(path):
     if sys.platform in ['win32', 'cygwin']:
         # Work around MAX_PATH limitation on Windows. The maximum allowed length for the individual path segments may still be quite limited.
-        return '\\\\?\\' + os.path.abspath(path)
+        return '\\\\?\\' + str(Path(path).absolute())
 
     return path
 
@@ -4694,33 +4698,32 @@ def clean_podcast_url(url):
 
 
 def make_parent_dirs(path):
-    if dir_name := os.path.dirname(path):
-        os.makedirs(dir_name, exist_ok=True)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
 
 
 def get_executable_path():
     from ..update import _get_variant_and_executable_path
 
-    return os.path.dirname(os.path.abspath(_get_variant_and_executable_path()[1]))
+    return str(Path(_get_variant_and_executable_path()[1]).absolute().parent)
 
 
 def get_user_config_dirs(package_name):
     # .config (e.g. ~/.config/package_name)
     xdg_config_home = os.getenv('XDG_CONFIG_HOME') or compat_expanduser('~/.config')
-    yield os.path.join(xdg_config_home, package_name)
+    yield Path(xdg_config_home) / package_name
 
     # appdata (%APPDATA%/package_name)
     appdata_dir = os.getenv('appdata')
     if appdata_dir:
-        yield os.path.join(appdata_dir, package_name)
+        yield Path(appdata_dir) / package_name
 
     # home (~/.package_name)
-    yield os.path.join(compat_expanduser('~'), f'.{package_name}')
+    yield Path(compat_expanduser('~')) / f'.{package_name}'
 
 
 def get_system_config_dirs(package_name):
     # /etc/package_name
-    yield os.path.join('/etc', package_name)
+    yield Path('/etc') / package_name
 
 
 def time_seconds(**kwargs):
@@ -4901,8 +4904,8 @@ class Config:
     def load_configs(self):
         directory = ''
         if self.filename:
-            location = os.path.realpath(self.filename)
-            directory = os.path.dirname(location)
+            location = Path(self.filename).resolve()
+            directory = location.parent
             if location in self._loaded_paths:
                 return False
             self._loaded_paths.add(location)
@@ -4917,10 +4920,10 @@ class Config:
                 self._loaded_paths.add(location)
                 self.append_config(shlex.split(read_stdin('options'), comments=True), label='stdin')
                 continue
-            location = os.path.join(directory, expand_path(location))
-            if os.path.isdir(location):
-                location = os.path.join(location, 'yt-dlp.conf')
-            if not os.path.exists(location):
+            location = Path(directory) / expand_path(location)
+            if location.is_dir():
+                location = location / 'yt-dlp.conf'
+            if not location.exists():
                 self.parser.error(f'config location {location} does not exist')
             self.append_config(self.read_file(location), location)
         return True
@@ -5641,7 +5644,7 @@ def _request_dump_filename(url, video_id, data=None, trim_length=None):
     # Working around MAX_PATH limitation on Windows (see
     # http://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx)
     if os.name == 'nt':
-        absfilepath = os.path.abspath(filename)
+        absfilepath = str(Path(filename).absolute())
         if len(absfilepath) > 259:
             filename = fR'\\?\{absfilepath}'
     return filename

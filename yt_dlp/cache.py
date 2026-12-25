@@ -5,6 +5,7 @@ import re
 import shutil
 import traceback
 import urllib.parse
+from pathlib import Path
 
 from .utils import expand_path, traverse_obj, version_tuple, write_json_file
 from .version import __version__
@@ -18,13 +19,13 @@ class Cache:
         res = self._ydl.params.get('cachedir')
         if res is None:
             cache_root = os.getenv('XDG_CACHE_HOME', '~/.cache')
-            res = os.path.join(cache_root, 'yt-dlp')
+            res = Path(cache_root) / 'yt-dlp'
         return expand_path(res)
 
-    def _get_cache_fn(self, section, key, dtype):
+    def _get_cache_fn(self, section: str, key: str, dtype: str):
         assert re.match(r'^[\w.-]+$', section), f'invalid section {section!r}'
         key = urllib.parse.quote(key, safe='').replace('%', ',')  # encode non-ascii characters
-        return os.path.join(self._get_root_dir(), section, f'{key}.{dtype}')
+        return self._get_root_dir() / section / f'{key}.{dtype}'
 
     @property
     def enabled(self):
@@ -38,7 +39,7 @@ class Cache:
 
         fn = self._get_cache_fn(section, key, dtype)
         try:
-            os.makedirs(os.path.dirname(fn), exist_ok=True)
+            fn.parent.mkdir(parents=True, exist_ok=True)
             self._ydl.write_debug(f'Saving {section}.{key} to cache')
             write_json_file({'yt-dlp_version': __version__, 'data': data}, fn)
         except Exception:
@@ -67,7 +68,7 @@ class Cache:
                     return self._validate(json.load(cachef), min_ver)
             except (ValueError, KeyError):
                 try:
-                    file_size = os.path.getsize(cache_fn)
+                    file_size = cache_fn.stat().st_size
                 except OSError as oe:
                     file_size = str(oe)
                 self._ydl.report_warning(f'Cache retrieval from {cache_fn} failed ({file_size})')
@@ -85,7 +86,7 @@ class Cache:
 
         self._ydl.to_screen(
             f'Removing cache dir {cachedir} .', skip_eol=True)
-        if os.path.exists(cachedir):
+        if cachedir.exists():
             self._ydl.to_screen('.', skip_eol=True)
             shutil.rmtree(cachedir)
         self._ydl.to_screen('.')
