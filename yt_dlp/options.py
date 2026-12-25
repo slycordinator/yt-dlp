@@ -84,7 +84,7 @@ def parseOpts(overrideArguments=None, ignore_config_files='if_override'):  # noq
     def load_configs():
         yield not ignore_config_files
         yield add_config('Portable', get_executable_path())
-        yield add_config('Home', expand_path(root.parse_known_args()[0].paths.get('home', '')).strip())
+        yield add_config('Home', str(expand_path(root.parse_known_args()[0].paths.get('home', ''))).strip())
         yield add_config('User', func=get_user_config_dirs)
         yield add_config('System', func=get_system_config_dirs)
 
