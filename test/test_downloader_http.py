@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import http.server
@@ -17,7 +17,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.downloader.http import HttpFD
 from yt_dlp.utils._utils import _YDLLogger as FakeLogger
 
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+TEST_DIR = Path(__file__).resolve().parent
 
 
 TEST_SIZE = 10 * 1024
@@ -80,12 +80,12 @@ class TestHttpFD(unittest.TestCase):
         params['logger'] = FakeLogger()
         ydl = YoutubeDL(params)
         downloader = HttpFD(ydl, params)
-        filename = 'testfile.mp4'
+        filename = Path('testfile.mp4')
         try_rm(filename)
         self.assertTrue(downloader.real_download(filename, {
             'url': f'http://127.0.0.1:{self.port}/{ep}',
         }), ep)
-        self.assertEqual(os.path.getsize(filename), TEST_SIZE, ep)
+        self.assertEqual(filename.stat().st_size, TEST_SIZE, ep)
         try_rm(filename)
 
     def download_all(self, params):
