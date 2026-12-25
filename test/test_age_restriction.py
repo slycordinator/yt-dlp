@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 from test.helper import is_download_test, try_rm
@@ -24,14 +24,14 @@ def _download_restricted(url, filename, age):
     }
     ydl = YoutubeDL(params)
     ydl.add_default_info_extractors()
-    json_filename = os.path.splitext(filename)[0] + '.info.json'
+    json_filename = Path(filename).with_suffix('.info.json')
     try_rm(json_filename)
     try:
         ydl.download([url])
     except DownloadError:
         pass
     else:
-        return os.path.exists(json_filename)
+        return json_filename.exists()
     finally:
         try_rm(json_filename)
 
