@@ -1,5 +1,6 @@
 import datetime as dt
 import os
+from pathlib import Path
 
 from .compat_utils import passthrough_module
 
@@ -28,19 +29,20 @@ def compat_datetime_from_timestamp(timestamp):
 # See https://github.com/yt-dlp/yt-dlp/issues/792
 # https://docs.python.org/3/library/os.path.html#os.path.expanduser
 if os.name in ('nt', 'ce'):
-    def compat_expanduser(path):
+    def compat_expanduser(path: str):
         HOME = os.environ.get('HOME')
         if not HOME:
-            return os.path.expanduser(path)
+            return Path(path).expanduser()
         elif not path.startswith('~'):
-            return path
+            return Path(path)
         i = path.replace('\\', '/', 1).find('/')  # ~user
         if i < 0:
             i = len(path)
-        userhome = os.path.join(os.path.dirname(HOME), path[1:i]) if i > 1 else HOME
-        return userhome + path[i:]
+        userhome = Path(HOME).parent / path[1:i] if i > 1 else Path(HOME)
+        return Path(f'{userhome}{path[i:]}')
 else:
-    compat_expanduser = os.path.expanduser
+    def compat_expanduser(path: str):
+        return Path(path).expanduser()
 
 
 def urllib_req_to_req(urllib_request):
