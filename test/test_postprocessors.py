@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 import subprocess
@@ -57,31 +57,31 @@ class TestConvertThumbnail(unittest.TestCase):
             print('Skipping: ffmpeg not found')
             return
 
-        test_data_dir = 'test/testdata/thumbnails'
-        generated_file = f'{test_data_dir}/empty.webp'
+        test_data_dir = Path('test/testdata/thumbnails')
+        generated_file = test_data_dir / 'empty.webp'
 
         subprocess.check_call([
             pp.executable, '-y', '-f', 'lavfi', '-i', 'color=c=black:s=320x320',
             '-c:v', 'libwebp', '-pix_fmt', 'yuv420p', '-vframes', '1', generated_file,
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        file = test_data_dir + '/foo %d bar/foo_%d.{}'
-        initial_file = file.format('webp')
-        os.replace(generated_file, initial_file)
+        file = 'foo_%d.{}'
+        store_dir = test_data_dir / 'foo %d bar'
+        initial_file = store_dir / file.format('webp')
+        generated_file.replace(initial_file)
 
         tests = (('webp', 'png'), ('png', 'jpg'))
 
         for inp, out in tests:
-            out_file = file.format(out)
-            if os.path.exists(out_file):
-                os.remove(out_file)
-            pp.convert_thumbnail(file.format(inp), out)
-            self.assertTrue(os.path.exists(out_file))
+            out_file = store_dir / file.format(out)
+            out_file.unlink(missing_ok=True)
+            pp.convert_thumbnail(store_dir / file.format(inp), out)
+            self.assertTrue(out_file.exists())
 
         for _, out in tests:
-            os.remove(file.format(out))
+            (store_dir / file.format(out)).unlink()
 
-        os.remove(initial_file)
+        initial_file.unlink()
 
 
 class TestExec(unittest.TestCase):
