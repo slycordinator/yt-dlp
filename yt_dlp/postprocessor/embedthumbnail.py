@@ -1,7 +1,7 @@
 import base64
-import os
 import re
 import subprocess
+from pathlib import Path
 
 from .common import PostProcessor
 from .ffmpeg import FFmpegPostProcessor, FFmpegThumbnailsConvertorPP
@@ -66,7 +66,7 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
             self.to_screen('There are no thumbnails on disk')
             return [], info
         thumbnail_filename = info['thumbnails'][idx]['filepath']
-        if not os.path.exists(thumbnail_filename):
+        if not Path(thumbnail_filename).exists():
             self.report_warning('Skipping embedding the thumbnail because the file is missing.')
             return [], info
 
@@ -78,12 +78,12 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
 
         # Convert unsupported thumbnail formats (see #25687, #25717)
         # PNG is preferred since JPEG is lossy
-        thumbnail_ext = os.path.splitext(thumbnail_filename)[1][1:]
+        thumbnail_ext = Path(thumbnail_filename).suffix[1:]
         if info['ext'] not in ('mkv', 'mka') and thumbnail_ext not in ('jpg', 'jpeg', 'png'):
             thumbnail_filename = convertor.convert_thumbnail(thumbnail_filename, 'png')
             thumbnail_ext = 'png'
 
-        mtime = os.stat(filename).st_mtime
+        mtime = Path(filename).stat().st_mtime
 
         success = True
         if info['ext'] == 'mp3':
@@ -221,7 +221,7 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
             raise EmbedThumbnailPPError('Supported filetypes for thumbnail embedding are: mp3, mkv/mka, ogg/opus/flac, m4a/mp4/m4v/mov')
 
         if success and temp_filename != filename:
-            os.replace(temp_filename, filename)
+            temp_filename.replace(filename)
 
         self.try_utime(filename, mtime, mtime)
         converted = original_thumbnail != thumbnail_filename
