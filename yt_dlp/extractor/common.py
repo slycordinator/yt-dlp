@@ -9,7 +9,7 @@ import itertools
 import json
 import math
 import netrc
-import os
+import pathlib
 import random
 import re
 import subprocess
@@ -1404,8 +1404,8 @@ class InfoExtractor:
 
         elif self.get_param('usenetrc', False):
             netrc_file = compat_expanduser(self.get_param('netrc_location') or '~')
-            if os.path.isdir(netrc_file):
-                netrc_file = os.path.join(netrc_file, '.netrc')
+            if netrc_file.is_dir():
+                netrc_file = netrc_file / '.netrc'
             info = netrc.netrc(netrc_file).authenticators(netrc_machine)
 
         else:
@@ -2560,7 +2560,7 @@ class InfoExtractor:
         formats, subtitles = self._parse_smil_formats_and_subtitles(
             smil, smil_url, video_id, namespace=namespace, f4m_params=f4m_params)
 
-        video_id = os.path.splitext(url_basename(smil_url))[0]
+        video_id = pathlib.Path(url_basename(smil_url)).with_suffix('').name
         title = None
         description = None
         upload_date = None
@@ -3988,12 +3988,12 @@ class InfoExtractor:
 
     @staticmethod
     def _generic_id(url):
-        return urllib.parse.unquote(os.path.splitext(url.rstrip('/').split('/')[-1])[0])
+        return urllib.parse.unquote(pathlib.Path(url.rstrip('/').split('/')[-1]).with_suffix('').name)
 
     def _generic_title(self, url='', webpage='', *, default=None):
         return (self._og_search_title(webpage, default=None)
                 or self._html_extract_title(webpage, default=None)
-                or urllib.parse.unquote(os.path.splitext(url_basename(url))[0])
+                or urllib.parse.unquote(pathlib.Path(url_basename(url)).with_suffix('').name)
                 or default)
 
     def _extract_chapters_helper(self, chapter_list, start_function, title_function, duration, strict=True):
