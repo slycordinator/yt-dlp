@@ -5,8 +5,9 @@ import os
 import sys
 import unittest
 from unittest.mock import patch
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 from yt_dlp.globals import all_plugins_loaded
@@ -962,32 +963,32 @@ class TestYoutubeDL(unittest.TestCase):
         }), r'^30fps$')
 
     def test_postprocessors(self):
-        filename = 'post-processor-testfile.mp4'
-        audiofile = filename + '.mp3'
+        filename = Path('post-processor-testfile.mp4')
+        audiofile = Path(f'{filename}.mp3')
 
         class SimplePP(PostProcessor):
             def run(self, info):
-                with open(audiofile, 'w') as f:
+                with audiofile.open('w') as f:
                     f.write('EXAMPLE')
                 return [info['filepath']], info
 
         def run_pp(params, pp):
-            with open(filename, 'w') as f:
+            with filename.open('w') as f:
                 f.write('EXAMPLE')
             ydl = YoutubeDL(params)
             ydl.add_post_processor(pp())
             ydl.post_process(filename, {'filepath': filename})
 
         run_pp({'keepvideo': True}, SimplePP)
-        self.assertTrue(os.path.exists(filename), f'{filename} doesn\'t exist')
-        self.assertTrue(os.path.exists(audiofile), f'{audiofile} doesn\'t exist')
-        os.unlink(filename)
-        os.unlink(audiofile)
+        self.assertTrue(filename.exists(), f'{filename} doesn\'t exist')
+        self.assertTrue(audiofile.exists(), f'{audiofile} doesn\'t exist')
+        filename.unlink()
+        audiofile.unlink()
 
         run_pp({'keepvideo': False}, SimplePP)
-        self.assertFalse(os.path.exists(filename), f'{filename} exists')
-        self.assertTrue(os.path.exists(audiofile), f'{audiofile} doesn\'t exist')
-        os.unlink(audiofile)
+        self.assertFalse(filename.exists(), f'{filename} exists')
+        self.assertTrue(audiofile.exists(), f'{audiofile} doesn\'t exist')
+        audiofile.unlink()
 
         class ModifierPP(PostProcessor):
             def run(self, info):
@@ -996,8 +997,8 @@ class TestYoutubeDL(unittest.TestCase):
                 return [], info
 
         run_pp({'keepvideo': False}, ModifierPP)
-        self.assertTrue(os.path.exists(filename), f'{filename} doesn\'t exist')
-        os.unlink(filename)
+        self.assertTrue(filename.exists(), f'{filename} doesn\'t exist')
+        filename.unlink()
 
     def test_match_filter(self):
         first = {
