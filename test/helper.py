@@ -1,10 +1,12 @@
 import errno
 import hashlib
 import json
-import os.path
+import os
 import re
 import sys
 import types
+from pathlib import Path
+from typing import Any
 
 import yt_dlp.extractor
 from yt_dlp import YoutubeDL
@@ -19,14 +21,13 @@ else:
 
 
 def get_params(override=None):
-    PARAMETERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                   'parameters.json')
-    LOCAL_PARAMETERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                         'local_parameters.json')
-    with open(PARAMETERS_FILE, encoding='utf-8') as pf:
-        parameters = json.load(pf)
-    if os.path.exists(LOCAL_PARAMETERS_FILE):
-        with open(LOCAL_PARAMETERS_FILE, encoding='utf-8') as pf:
+    CURRENT_DIR = Path(__file__).resolve().parent
+    PARAMETERS_FILE = CURRENT_DIR / 'parameters.json'
+    LOCAL_PARAMETERS_FILE = CURRENT_DIR / 'local_parameters.json'
+    with PARAMETERS_FILE.open(encoding='utf-8') as pf:
+        parameters: dict[str, Any] = json.load(pf)
+    if LOCAL_PARAMETERS_FILE.is_file():
+        with LOCAL_PARAMETERS_FILE.open(encoding='utf-8') as pf:
             parameters.update(json.load(pf))
     if override:
         parameters.update(override)
@@ -36,7 +37,7 @@ def get_params(override=None):
 def try_rm(filename):
     """ Remove a file if it exists """
     try:
-        os.remove(filename)
+        Path(filename).unlink()
     except OSError as ose:
         if ose.errno != errno.ENOENT:
             raise
@@ -340,6 +341,7 @@ def http_server_port(httpd):
 
 def verify_address_availability(address):
     if find_available_port(address) is None:
+        import pytest
         pytest.skip(f'Unable to bind to source address {address} (address may not exist)')
 
 
