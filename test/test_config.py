@@ -5,14 +5,14 @@ import os
 import sys
 import unittest
 import unittest.mock
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import contextlib
 import itertools
 from pathlib import Path
 
-from yt_dlp.compat import compat_expanduser
 from yt_dlp.options import create_parser, parseOpts
 from yt_dlp.utils import Config, get_executable_path
 
@@ -43,29 +43,30 @@ def set_environ(**kwargs):
 
 
 def _generate_expected_groups():
-    xdg_config_home = os.getenv('XDG_CONFIG_HOME') or compat_expanduser('~/.config')
+    home_dir = Path.home()
+    xdg_config_home = os.getenv('XDG_CONFIG_HOME')
+    xdg_config_home = Path(xdg_config_home) if xdg_config_home else home_dir / '.config'
     appdata_dir = os.getenv('appdata')
-    home_dir = compat_expanduser('~')
     return {
         'Portable': [
-            Path(get_executable_path(), 'yt-dlp.conf'),
+            Path(get_executable_path()) / 'yt-dlp.conf',
         ],
         'Home': [
             Path('yt-dlp.conf'),
         ],
         'User': [
-            Path(xdg_config_home, 'yt-dlp.conf'),
-            Path(xdg_config_home, 'yt-dlp', 'config'),
-            Path(xdg_config_home, 'yt-dlp', 'config.txt'),
+            xdg_config_home / 'yt-dlp.conf',
+            xdg_config_home / 'yt-dlp/config',
+            xdg_config_home / 'yt-dlp/config.txt',
             *((
-                Path(appdata_dir, 'yt-dlp.conf'),
-                Path(appdata_dir, 'yt-dlp', 'config'),
-                Path(appdata_dir, 'yt-dlp', 'config.txt'),
+                Path(appdata_dir) / 'yt-dlp.conf',
+                Path(appdata_dir) / 'yt-dlp/config',
+                Path(appdata_dir) / 'yt-dlp/config.txt',
             ) if appdata_dir else ()),
-            Path(home_dir, 'yt-dlp.conf'),
-            Path(home_dir, 'yt-dlp.conf.txt'),
-            Path(home_dir, '.yt-dlp', 'config'),
-            Path(home_dir, '.yt-dlp', 'config.txt'),
+            home_dir / 'yt-dlp.conf',
+            home_dir / 'yt-dlp.conf.txt',
+            home_dir / '.yt-dlp/config',
+            home_dir / '.yt-dlp/config.txt',
         ],
         'System': [
             Path('/etc/yt-dlp.conf'),
