@@ -1,12 +1,11 @@
 import importlib
-import os
 import shutil
 import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TEST_DATA_DIR = Path(os.path.dirname(os.path.abspath(__file__)), 'testdata')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+TEST_DATA_DIR = Path(__file__).resolve().parent / 'testdata'
 sys.path.append(str(TEST_DATA_DIR))
 importlib.invalidate_caches()
 
@@ -127,7 +126,7 @@ class TestPlugins(unittest.TestCase):
 
         finally:
             sys.path.remove(str(zip_path))
-            os.remove(zip_path)
+            zip_path.unlink()
             importlib.invalidate_caches()  # reset the import caches
 
     def test_reloading_plugins(self):
