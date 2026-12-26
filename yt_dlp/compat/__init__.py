@@ -1,5 +1,6 @@
 import datetime as dt
 import os
+from pathlib import Path
 
 from .compat_utils import passthrough_module
 
@@ -27,20 +28,22 @@ def compat_datetime_from_timestamp(timestamp):
 # Python 3.8+ does not honor %HOME% on windows, but this breaks compatibility with youtube-dl
 # See https://github.com/yt-dlp/yt-dlp/issues/792
 # https://docs.python.org/3/library/os.path.html#os.path.expanduser
-if os.name in ('nt', 'ce'):
-    def compat_expanduser(path):
+def compat_expanduser(path: str):
+    if os.name in ('nt', 'ce'):
         HOME = os.environ.get('HOME')
         if not HOME:
-            return os.path.expanduser(path)
+            return str(Path(path).expanduser())
         elif not path.startswith('~'):
             return path
+        else:
+            HOME = Path(HOME)
         i = path.replace('\\', '/', 1).find('/')  # ~user
         if i < 0:
             i = len(path)
-        userhome = os.path.join(os.path.dirname(HOME), path[1:i]) if i > 1 else HOME
-        return userhome + path[i:]
-else:
-    compat_expanduser = os.path.expanduser
+        userhome = HOME.parent / path[1:i] if i > 1 else HOME
+        return str(userhome) + path[i:]
+    else:
+        return str(Path(path).expanduser())
 
 
 def urllib_req_to_req(urllib_request):
