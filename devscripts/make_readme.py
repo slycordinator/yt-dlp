@@ -6,10 +6,10 @@ This must be run in a console of correct width
 """
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 import functools
@@ -27,7 +27,7 @@ ALLOWED_OVERSHOOT = 2
 DISABLE_PATCH = object()
 
 
-def take_section(text, start=None, end=None, *, shift=0):
+def take_section(text: str, start=None, end=None, *, shift=0):
     return text[
         text.index(start) + shift if start else None:
         text.index(end) + shift if end else None
