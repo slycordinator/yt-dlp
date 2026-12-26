@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 import http.server
@@ -13,7 +13,8 @@ import threading
 import xml.etree.ElementTree
 
 from test.helper import FakeYDL, expect_dict, expect_value, http_server_port
-from yt_dlp.extractor import YoutubeIE, get_info_extractor
+from yt_dlp.extractor import get_info_extractor
+from yt_dlp.extractor._extractors import YoutubeIE
 from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.utils import (
     ExtractorError,
