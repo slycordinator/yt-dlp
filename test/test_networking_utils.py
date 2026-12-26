@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 
 import pytest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import io
 import random
@@ -33,7 +33,7 @@ from yt_dlp.utils.networking import (
     select_proxy,
 )
 
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+TEST_DIR = Path(__file__).resolve().parent
 
 
 class TestNetworkingUtils:
