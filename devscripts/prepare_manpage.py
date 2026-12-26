@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT_DIR = Path(__file__).resolve().parents[1]
+README_FILE = ROOT_DIR / 'README.md'
 
+sys.path.insert(0, str(ROOT_DIR))
 
-import os.path
 import re
 
 from devscripts.utils import (
@@ -16,9 +17,6 @@ from devscripts.utils import (
     read_file,
     write_file,
 )
-
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-README_FILE = os.path.join(ROOT_DIR, 'README.md')
 
 PREFIX = r'''%yt-dlp(1)
 
@@ -35,7 +33,7 @@ yt\-dlp \- A feature\-rich command\-line audio/video downloader
 '''
 
 
-def filter_excluded_sections(readme):
+def filter_excluded_sections(readme: str):
     EXCLUDED_SECTION_BEGIN_STRING = re.escape('<!-- MANPAGE: BEGIN EXCLUDED SECTION -->')
     EXCLUDED_SECTION_END_STRING = re.escape('<!-- MANPAGE: END EXCLUDED SECTION -->')
     return re.sub(
@@ -43,7 +41,7 @@ def filter_excluded_sections(readme):
         '', readme)
 
 
-def _convert_code_blocks(readme):
+def _convert_code_blocks(readme: str):
     current_code_block = None
 
     for line in readme.splitlines(True):
@@ -60,11 +58,11 @@ def _convert_code_blocks(readme):
             yield line
 
 
-def convert_code_blocks(readme):
+def convert_code_blocks(readme: str):
     return ''.join(_convert_code_blocks(readme))
 
 
-def move_sections(readme):
+def move_sections(readme: str):
     MOVE_TAG_TEMPLATE = '<!-- MANPAGE: MOVE "%s" SECTION HERE -->'
     sections = re.findall(r'(?m)^%s$' % (re.escape(MOVE_TAG_TEMPLATE) % '(.+)'), readme)
 
@@ -83,7 +81,7 @@ def move_sections(readme):
     return readme
 
 
-def filter_options(readme):
+def filter_options(readme: str):
     section = re.search(r'(?sm)^# USAGE AND OPTIONS\n.+?(?=^# )', readme).group(0)
     section_new = section.replace('*', R'\*')
 
