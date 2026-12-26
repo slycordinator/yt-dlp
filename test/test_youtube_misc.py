@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 
 # Allow direct execution
-import os
 import sys
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-from yt_dlp.extractor import YoutubeIE
+from yt_dlp.extractor._extractors import YoutubeIE
 from yt_dlp.extractor.youtube._base import YoutubeBaseInfoExtractor
 
 
