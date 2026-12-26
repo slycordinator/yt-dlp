@@ -13,6 +13,7 @@ import optparse
 import os
 import re
 import traceback
+from pathlib import Path
 
 from .cookies import SUPPORTED_BROWSERS, SUPPORTED_KEYRINGS, CookieLoadError
 from .downloader.external import get_external_downloader
@@ -1049,7 +1050,7 @@ def _real_main(argv=None):
                 attached_processes = kernel32.GetConsoleProcessList(buffer, 1)
                 # If we only have a single process attached, then the executable was double clicked
                 # When using `pyinstaller` with `--onefile`, two processes get attached
-                is_onefile = hasattr(sys, '_MEIPASS') and os.path.basename(sys._MEIPASS).startswith('_MEI')
+                is_onefile = hasattr(sys, '_MEIPASS') and Path(sys._MEIPASS).name.startswith('_MEI')
                 if attached_processes == 1 or (is_onefile and attached_processes == 2):
                     print(parser._generate_error_message(
                         'Do not double-click the executable, instead call it from a command line.\n'
