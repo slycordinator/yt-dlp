@@ -3,7 +3,6 @@ import base64
 import contextlib
 import functools
 import json
-import os
 import random
 import ssl
 import threading
@@ -131,7 +130,7 @@ else:
 
 class HTTPSProxyHandler(HTTPProxyHandler):
     def __init__(self, request, *args, **kwargs):
-        certfn = os.path.join(TEST_DIR, 'testcert.pem')
+        certfn = TEST_DIR / 'testcert.pem'
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.load_cert_chain(certfn, None)
         if isinstance(request, ssl.SSLSocket):
@@ -182,7 +181,7 @@ class HTTPConnectProxyHandler(BaseHTTPRequestHandler, HTTPProxyAuthMixin):
 
 class HTTPSConnectProxyHandler(HTTPConnectProxyHandler):
     def __init__(self, request, *args, **kwargs):
-        certfn = os.path.join(TEST_DIR, 'testcert.pem')
+        certfn = TEST_DIR / 'testcert.pem'
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.load_cert_chain(certfn, None)
         request = sslctx.wrap_socket(request, server_side=True)
