@@ -8,10 +8,10 @@ pass the list filename as the only argument
 """
 
 # Allow direct execution
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 import urllib.parse
@@ -21,7 +21,7 @@ from test.helper import gettestcases
 
 if len(sys.argv) > 1:
     METHOD = 'LIST'
-    LIST = open(sys.argv[1]).read().decode('utf8').strip()
+    LIST = open(sys.argv[1], mode='rb').read().decode('utf8').strip()
 else:
     METHOD = 'EURISTIC'
 
