@@ -25,6 +25,7 @@ import traceback
 import unicodedata
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from .cache import Cache
 from .compat import urllib_req_to_req
@@ -1242,14 +1243,15 @@ class YoutubeDL:
 
         outtmpl.update({k: sanitize(v) for k, v in DEFAULT_OUTTMPL.items() if outtmpl.get(k) is None})
 
-    def get_output_path(self, dir_type='', filename=None):
+    def get_output_path(self, dir_type: str = '', filename: str | None = None):
         paths = self.params.get('paths', {})
         assert isinstance(paths, dict), '"paths" parameter must be a dictionary'
-        path = os.path.join(
-            expand_path(paths.get('home', '').strip()),
-            expand_path(paths.get(dir_type, '').strip()) if dir_type else '',
-            filename or '')
-        return sanitize_path(path, force=self.params.get('windowsfilenames'))
+        path = expand_path(paths.get('home', '').strip())
+        if dir_type:
+            path = path / expand_path(paths.get(dir_type, '').strip())
+        if filename:
+            path = path / filename
+        return Path(sanitize_path(path, force=self.params.get('windowsfilenames')))
 
     @staticmethod
     def _outtmpl_expandpath(outtmpl):
@@ -1582,7 +1584,7 @@ class YoutubeDL:
             self.report_error('Error in output template: ' + str(err) + ' (encoding: ' + repr(preferredencoding()) + ')')
             return None
 
-    def prepare_filename(self, info_dict, dir_type='', *, outtmpl=None, warn=False):
+    def prepare_filename(self, info_dict, dir_type: str | None = '', *, outtmpl=None, warn: bool = False):
         """Generate the output filename"""
         if outtmpl:
             assert not dir_type, 'outtmpl and dir_type are mutually exclusive'
@@ -1596,11 +1598,12 @@ class YoutubeDL:
                 pass
             elif filename == '-':
                 self.report_warning('--paths is ignored when an outputting to stdout', only_once=True)
-            elif os.path.isabs(filename):
+            elif Path(filename).is_absolute():
                 self.report_warning('--paths is ignored since an absolute path is given in output template', only_once=True)
         if filename == '-' or not filename:
             return filename
 
+        assert dir_type is not None
         return self.get_output_path(dir_type, filename)
 
     def _match_entry(self, info_dict, incomplete=False, silent=False):
@@ -2318,11 +2321,10 @@ class YoutubeDL:
             except (DownloadError, OSError, ValueError, *network_exceptions):
                 success = False
             finally:
-                if os.path.exists(temp_file.name):
-                    try:
-                        os.remove(temp_file.name)
-                    except OSError:
-                        self.report_warning(f'Unable to delete temporary file "{temp_file.name}"')
+                try:
+                    Path(temp_file.name).unlink(missing_ok=True)
+                except OSError:
+                    self.report_warning(f'Unable to delete temporary file "{temp_file.name}"')
             # Restore the actual return code
             self._download_retcode = original_retcode
             f['__working'] = success
@@ -3276,10 +3278,11 @@ class YoutubeDL:
 
         for tmpl, file_tmpl in self.params['print_to_file'].get(key, []):
             filename = self.prepare_filename(info_dict, outtmpl=file_tmpl)
+            filename = Path(filename)
             tmpl = format_tmpl(tmpl)
             self.to_screen(f'[info] Writing {tmpl!r} to: {filename}')
             if self._ensure_dir_exists(filename):
-                with open(filename, 'a', encoding='utf-8', newline='') as f:
+                with filename.open('a', encoding='utf-8', newline='') as f:
                     f.write(self.evaluate_outtmpl(tmpl, info_copy) + os.linesep)
 
         return info_copy
@@ -3351,13 +3354,13 @@ class YoutubeDL:
         return fd.download(name, new_info, subtitle)
 
     def existing_file(self, filepaths, *, default_overwrite=True):
-        existing_files = list(filter(os.path.exists, orderedSet(filepaths)))
+        existing_files = [p for f in orderedSet(filepaths) if (p := Path(f)).exists()]
         if existing_files and not self.params.get('overwrites', default_overwrite):
             return existing_files[0]
 
         for file in existing_files:
             self.report_file_delete(file)
-            os.remove(file)
+            file.unlink()
         return None
 
     @_catch_unsafe_extension_error
@@ -3451,7 +3454,7 @@ class YoutubeDL:
                 info_dict.get('ext'), _allowed_exts=tuple(LINK_TEMPLATES))
             if not self._ensure_dir_exists(linkfn):
                 return False
-            if self.params.get('overwrites', True) and os.path.exists(linkfn):
+            if self.params.get('overwrites', True) and linkfn.exists():
                 self.to_screen(f'[info] Internet shortcut (.{link_type}) is already present')
                 return True
             try:
@@ -3461,7 +3464,7 @@ class YoutubeDL:
                     template_vars = {'url': url}
                     if link_type == 'desktop':
                         # See https://github.com/yt-dlp/yt-dlp/security/advisories/GHSA-6v4j-43gg-vj32
-                        template_vars['filename'] = _desktop_entry_localestring(linkfn[:-(len(link_type) + 1)])
+                        template_vars['filename'] = _desktop_entry_localestring(str(linkfn)[:-(len(link_type) + 1)])
                     linkfile.write(LINK_TEMPLATES[link_type] % template_vars)
             except OSError:
                 self.report_error(f'Cannot write internet shortcut {linkfn}')
@@ -3488,7 +3491,7 @@ class YoutubeDL:
 
         if self.params.get('skip_download'):
             info_dict['filepath'] = temp_filename
-            info_dict['__finaldir'] = os.path.dirname(os.path.abspath(full_filename))
+            info_dict['__finaldir'] = Path(full_filename).resolve().parent
             info_dict['__files_to_move'] = files_to_move
             replace_info_dict(self.run_pp(MoveFilesAfterDownloadPP(self, False), info_dict))
             info_dict['__write_download_archive'] = self.params.get('force_write_download_archive')
@@ -3503,7 +3506,7 @@ class YoutubeDL:
                     file = self.existing_file(itertools.chain(*zip(map(converted, filepaths), filepaths, strict=True)),
                                               default_overwrite=False)
                     if file:
-                        info_dict['ext'] = os.path.splitext(file)[1][1:]
+                        info_dict['ext'] = Path(file).suffix[1:]
                     return file
 
                 fd, success = None, True
@@ -3529,15 +3532,17 @@ class YoutubeDL:
                                 'webm doesn\'t support embedding a thumbnail, mkv will be used')
                     new_ext = info_dict['ext']
 
-                    def correct_ext(filename, ext=new_ext):
+                    def correct_ext(filename, ext: str = new_ext):
                         if filename == '-':
                             return filename
-                        filename_real_ext = os.path.splitext(filename)[1][1:]
+                        filename = Path(filename)
+                        filename_real_ext = filename.suffix[1:]
                         filename_wo_ext = (
-                            os.path.splitext(filename)[0]
+                            filename.with_suffix('')
                             if filename_real_ext in (old_ext, new_ext)
-                            else filename)
-                        return f'{filename_wo_ext}.{ext}'
+                            else filename
+                        )
+                        return Path(f'{filename_wo_ext}.{ext}')
 
                     # Ensure filename always has a correct extension for successful merge
                     full_filename = correct_ext(full_filename)
@@ -3619,7 +3624,7 @@ class YoutubeDL:
                         self.report_file_already_downloaded(dl_filename)
 
                 dl_filename = dl_filename or temp_filename
-                info_dict['__finaldir'] = os.path.dirname(os.path.abspath(full_filename))
+                info_dict['__finaldir'] = Path(full_filename).resolve().parent
 
             except network_exceptions as err:
                 self.report_error(f'unable to download video data: {err}')
@@ -3813,7 +3818,7 @@ class YoutubeDL:
             if msg:
                 self.to_screen(msg % filename)
             try:
-                os.remove(filename)
+                Path(filename).unlink()
             except OSError:
                 self.report_warning(f'Unable to delete file {filename}')
             if filename in info.get('__files_to_move', []):  # NB: Delete even if None
@@ -4438,7 +4443,7 @@ class YoutubeDL:
             return False
         elif not self._ensure_dir_exists(infofn):
             return None
-        elif not overwrite and os.path.exists(infofn):
+        elif not overwrite and Path(infofn).exists():
             self.to_screen(f'[info] {label.title()} metadata is already present')
             return 'exists'
 
@@ -4459,7 +4464,7 @@ class YoutubeDL:
             return False
         elif not self._ensure_dir_exists(descfn):
             return None
-        elif not self.params.get('overwrites', True) and os.path.exists(descfn):
+        elif not self.params.get('overwrites', True) and Path(descfn).exists():
             self.to_screen(f'[info] {label.title()} description is already present')
         elif ie_result.get('description') is None:
             self.to_screen(f'[info] There\'s no {label} description to write')
