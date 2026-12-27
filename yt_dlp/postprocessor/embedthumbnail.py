@@ -1,7 +1,7 @@
 import base64
-import os
 import re
 import subprocess
+from pathlib import Path
 
 from .common import PostProcessor
 from .ffmpeg import FFmpegPostProcessor, FFmpegThumbnailsConvertorPP
@@ -53,40 +53,40 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
         self.to_screen(f'{exe}: Adding thumbnail to "{filename}"')
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        filename = info['filepath']
+    def run(self, information):
+        filename = Path(information['filepath'])
         temp_filename = prepend_extension(filename, 'temp')
 
-        if not info.get('thumbnails'):
+        if not information.get('thumbnails'):
             self.to_screen('There aren\'t any thumbnails to embed')
-            return [], info
+            return [], information
 
-        idx = next((-i for i, t in enumerate(info['thumbnails'][::-1], 1) if t.get('filepath')), None)
+        idx = next((-i for i, t in enumerate(information['thumbnails'][::-1], 1) if t.get('filepath')), None)
         if idx is None:
             self.to_screen('There are no thumbnails on disk')
-            return [], info
-        thumbnail_filename = info['thumbnails'][idx]['filepath']
-        if not os.path.exists(thumbnail_filename):
+            return [], information
+        thumbnail_filename = Path(information['thumbnails'][idx]['filepath'])
+        if not thumbnail_filename.exists():
             self.report_warning('Skipping embedding the thumbnail because the file is missing.')
-            return [], info
+            return [], information
 
         # Correct extension for WebP file with wrong extension (see #25687, #25717)
         convertor = FFmpegThumbnailsConvertorPP(self._downloader)
-        convertor.fixup_webp(info, idx)
+        convertor.fixup_webp(information, idx)
 
-        original_thumbnail = thumbnail_filename = info['thumbnails'][idx]['filepath']
+        original_thumbnail = thumbnail_filename = Path(information['thumbnails'][idx]['filepath'])
 
         # Convert unsupported thumbnail formats (see #25687, #25717)
         # PNG is preferred since JPEG is lossy
-        thumbnail_ext = os.path.splitext(thumbnail_filename)[1][1:]
-        if info['ext'] not in ('mkv', 'mka') and thumbnail_ext not in ('jpg', 'jpeg', 'png'):
+        thumbnail_ext = thumbnail_filename.suffix[1:]
+        if information['ext'] not in ('mkv', 'mka') and thumbnail_ext not in ('jpg', 'jpeg', 'png'):
             thumbnail_filename = convertor.convert_thumbnail(thumbnail_filename, 'png')
             thumbnail_ext = 'png'
 
-        mtime = os.stat(filename).st_mtime
+        mtime = filename.stat().st_size
 
         success = True
-        if info['ext'] == 'mp3':
+        if information['ext'] == 'mp3':
             options = [
                 '-c', 'copy', '-map', '0:0', '-map', '1:0', '-write_id3v1', '1', '-id3v2_version', '3',
                 '-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)']
@@ -94,8 +94,8 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
             self._report_run('ffmpeg', filename)
             self.run_ffmpeg_multiple_files([filename, thumbnail_filename], temp_filename, options)
 
-        elif info['ext'] in ['mkv', 'mka']:
-            options = list(self.stream_copy_opts())
+        elif information['ext'] in ['mkv', 'mka']:
+            options: list[str] = list(self.stream_copy_opts())
 
             mimetype = f'image/{thumbnail_ext.replace("jpg", "jpeg")}'
             old_stream, new_stream = self.get_stream_number(
@@ -106,12 +106,13 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
             options.extend([
                 '-attach', self._ffmpeg_filename_argument(thumbnail_filename),
                 f'-metadata:s:{new_stream}', f'mimetype={mimetype}',
-                f'-metadata:s:{new_stream}', f'filename=cover.{thumbnail_ext}'])
+                f'-metadata:s:{new_stream}', f'filename=cover.{thumbnail_ext}'
+            ])
 
             self._report_run('ffmpeg', filename)
             self.run_ffmpeg(filename, temp_filename, options)
 
-        elif info['ext'] in ['m4a', 'mp4', 'm4v', 'mov']:
+        elif information['ext'] in ['m4a', 'mp4', 'm4v', 'mov']:
             prefer_atomicparsley = 'embed-thumbnail-atomicparsley' in self.get_param('compat_opts', [])
             # Method 1: Use mutagen
             if not mutagen or prefer_atomicparsley:
@@ -193,23 +194,23 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
                     success = False
                     raise EmbedThumbnailPPError(f'Unable to embed using ffprobe & ffmpeg; {err}')
 
-        elif info['ext'] in ['ogg', 'opus', 'flac']:
+        elif information['ext'] in ['ogg', 'opus', 'flac']:
             if not mutagen:
                 raise EmbedThumbnailPPError('module mutagen was not found. Please install using `python3 -m pip install mutagen`')
 
             self._report_run('mutagen', filename)
-            f = {'opus': OggOpus, 'flac': FLAC, 'ogg': OggVorbis}[info['ext']](filename)
+            f = {'opus': OggOpus, 'flac': FLAC, 'ogg': OggVorbis}[information['ext']](filename)
 
             pic = Picture()
             pic.mime = f'image/{imghdr.what(thumbnail_filename)}'
             with open(thumbnail_filename, 'rb') as thumbfile:
                 pic.data = thumbfile.read()
             pic.type = 3  # front cover
-            res = self._get_thumbnail_resolution(thumbnail_filename, info['thumbnails'][idx])
+            res = self._get_thumbnail_resolution(thumbnail_filename, information['thumbnails'][idx])
             if res is not None:
                 pic.width, pic.height = res
 
-            if info['ext'] == 'flac':
+            if information['ext'] == 'flac':
                 f.add_picture(pic)
             else:
                 # https://wiki.xiph.org/VorbisComment#METADATA_BLOCK_PICTURE
@@ -221,12 +222,12 @@ class EmbedThumbnailPP(FFmpegPostProcessor):
             raise EmbedThumbnailPPError('Supported filetypes for thumbnail embedding are: mp3, mkv/mka, ogg/opus/flac, m4a/mp4/m4v/mov')
 
         if success and temp_filename != filename:
-            os.replace(temp_filename, filename)
+            temp_filename.replace(filename)
 
         self.try_utime(filename, mtime, mtime)
         converted = original_thumbnail != thumbnail_filename
         self._delete_downloaded_files(
             thumbnail_filename if converted or not self._already_have_thumbnail else None,
             original_thumbnail if converted and not self._already_have_thumbnail else None,
-            info=info)
-        return [], info
+            info=information)
+        return [], information
