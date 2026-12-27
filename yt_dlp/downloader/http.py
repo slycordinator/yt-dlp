@@ -1,6 +1,6 @@
-import os
 import random
 import time
+from pathlib import Path
 
 from .common import FileDownloader
 from ..networking import Request
@@ -21,7 +21,7 @@ from ..utils.networking import HTTPHeaderDict
 
 
 class HttpFD(FileDownloader):
-    def real_download(self, filename, info_dict):
+    def real_download(self, filename: str | Path, info_dict):
         url = info_dict['url']
         request_data = info_dict.get('request_data', None)
         request_extensions = {}
@@ -35,7 +35,7 @@ class HttpFD(FileDownloader):
             __delattr__ = dict.__delitem__
 
         ctx = DownloadContext()
-        ctx.filename = filename
+        ctx.filename = Path(filename)
         ctx.tmpfilename = self.temp_name(filename)
         ctx.stream = None
 
@@ -58,8 +58,8 @@ class HttpFD(FileDownloader):
 
         if self.params.get('continuedl', True):
             # Establish possible resume length
-            if os.path.isfile(ctx.tmpfilename):
-                ctx.resume_len = os.path.getsize(ctx.tmpfilename)
+            if ctx.tmpfilename.is_file():
+                ctx.resume_len = ctx.tmpfilename.stat().st_size
 
         ctx.is_resume = ctx.resume_len > 0
 
@@ -167,6 +167,10 @@ class HttpFD(FileDownloader):
                             # I decided to implement a suggested change and consider the file
                             # completely downloaded if the file size differs less than 100 bytes from
                             # the one in the hard drive.
+                            assert ctx.filename is not None
+                            ctx.filename = Path(ctx.filename)
+                            assert ctx.tmpfilename is not None
+                            ctx.tmpfilename = Path(ctx.tmpfilename)
                             self.report_file_already_downloaded(ctx.filename)
                             self.try_rename(ctx.tmpfilename, ctx.filename)
                             self._hook_progress({
@@ -193,7 +197,7 @@ class HttpFD(FileDownloader):
 
         def close_stream():
             if ctx.stream is not None:
-                if ctx.tmpfilename != '-':
+                if ctx.tmpfilename is None or Path(ctx.tmpfilename) != Path('-'):
                     ctx.stream.close()
                 ctx.stream = None
 
@@ -236,13 +240,13 @@ class HttpFD(FileDownloader):
 
             def retry(e):
                 close_stream()
-                if ctx.tmpfilename == '-':
+                if ctx.tmpfilename is not None and ctx.tmpfilename == '-':
                     ctx.resume_len = byte_counter
+                elif ctx.tmpfilename is None or not Path(ctx.tmpfilename).exists():
+                    ctx.resume_len = 0
                 else:
-                    try:
-                        ctx.resume_len = os.path.getsize(ctx.tmpfilename)
-                    except FileNotFoundError:
-                        ctx.resume_len = 0
+                    ctx.resume_len = Path(ctx.tmpfilename).stat().st_size
+
                 raise RetryDownload(e)
 
             while True:
