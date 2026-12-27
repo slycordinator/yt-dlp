@@ -6,6 +6,7 @@ import functools
 import os
 import sys
 import sysconfig
+from pathlib import Path
 
 from ._utils import _get_exe_version_output, detect_exe_version, version_tuple
 
@@ -13,27 +14,27 @@ from ._utils import _get_exe_version_output, detect_exe_version, version_tuple
 _FALLBACK_PATHEXT = ('.COM', '.EXE', '.BAT', '.CMD')
 
 
-def _find_exe(basename: str) -> str:
+def _find_exe(basename: str) -> Path:
     # Check in Python "scripts" path, e.g. for pipx-installed binaries
-    binary = os.path.join(
-        sysconfig.get_path('scripts'),
-        basename + sysconfig.get_config_var('EXE'))
-    if os.access(binary, os.F_OK | os.X_OK) and not os.path.isdir(binary):
+    script_dir = Path(sysconfig.get_path('scripts')).resolve()
+    filename = f'{basename}{sysconfig.get_config_var("EXE")}'
+    binary = script_dir / filename
+    if os.access(binary, os.F_OK | os.X_OK) and not binary.is_dir():
         return binary
 
     if os.name != 'nt':
-        return basename
+        return Path(basename)
 
-    paths: list[str] = []
+    paths: list[Path] = []
 
     # binary dir
     if getattr(sys, 'frozen', False):
-        paths.append(os.path.dirname(sys.executable))
+        paths.append(Path(sys.executable).parent)
     # cwd
-    paths.append(os.getcwd())
+    paths.append(Path.cwd())
     # PATH items
     if path := os.environ.get('PATH'):
-        paths.extend(filter(None, path.split(os.path.pathsep)))
+        paths.extend(Path(p) for p in path.split(os.pathsep) if p)
 
     pathext = os.environ.get('PATHEXT')
     if pathext is None:
@@ -42,32 +43,32 @@ def _find_exe(basename: str) -> str:
         exts = tuple(ext for ext in pathext.split(os.pathsep) if ext)
 
     visited = set()
-    for path in map(os.path.realpath, paths):
-        normed = os.path.normcase(path)
-        if normed in visited:
+    for path in (Path(p).resolve() for p in paths):
+        if path in visited:
             continue
-        visited.add(normed)
+        visited.add(path)
 
         for ext in exts:
-            binary = os.path.join(path, f'{basename}{ext}')
-            if os.access(binary, os.F_OK | os.X_OK) and not os.path.isdir(binary):
+            binary = path / f'{basename}{ext}'
+            if os.access(binary, os.F_OK | os.X_OK) and not binary.is_dir():
                 return binary
 
-    return basename
+    return Path(basename)
 
 
-def _determine_runtime_path(path, basename):
+def _determine_runtime_path(path: str | Path | None, basename: str):
     if not path:
         return _find_exe(basename)
-    if os.path.isdir(path):
-        return os.path.join(path, basename)
+    path = Path(path)
+    if path.is_dir():
+        return path / basename
     return path
 
 
 @dataclasses.dataclass(frozen=True)
 class JsRuntimeInfo:
     name: str
-    path: str
+    path: Path | str
     version: str
     version_tuple: tuple[int, ...]
     supported: bool = True
