@@ -3,15 +3,17 @@ import contextvars
 import functools
 import itertools
 import json
-import os
 import re
 import subprocess
 import time
+import typing
+from pathlib import Path
 
 from .common import PostProcessor
 from ..compat import imghdr
 from ..utils import (
     MEDIA_EXTENSIONS,
+    NO_DEFAULT,
     ISO639Utils,
     Popen,
     PostProcessingError,
@@ -31,6 +33,10 @@ from ..utils import (
     variadic,
     write_json_file,
 )
+
+if typing.TYPE_CHECKING:
+    from ..YoutubeDL import YoutubeDL
+
 
 EXT_TO_OUT_FORMATS = {
     'aac': 'adts',
@@ -85,9 +91,10 @@ class FFmpegPostProcessorError(PostProcessingError):
 class FFmpegPostProcessor(PostProcessor):
     _ffmpeg_location = contextvars.ContextVar('ffmpeg_location', default=None)
 
-    def __init__(self, downloader=None):
+    def __init__(self, downloader: 'YoutubeDL | None' = None):
         PostProcessor.__init__(self, downloader)
         self._paths = self._determine_executables()
+        self._features: str | bool | dict[str, bool] | None = None
 
     @staticmethod
     def get_versions_and_features(downloader=None):
@@ -105,31 +112,36 @@ class FFmpegPostProcessor(PostProcessor):
         if location is None:
             return {p: p for p in programs}
 
-        if not os.path.exists(location):
+        location = Path(location)
+
+        if not location.exists():
             self.report_warning(
                 f'ffmpeg-location {location} does not exist! Continuing without ffmpeg', only_once=True)
             return {}
-        elif os.path.isdir(location):
+        elif location.is_dir():
             dirname, basename, filename = location, None, None
         else:
-            filename = os.path.basename(location)
+            filename = location.name
             basename = next((p for p in programs if p in filename), 'ffmpeg')
-            dirname = os.path.dirname(os.path.abspath(location))
+            dirname = location.resolve().parent
 
-        paths = {p: os.path.join(dirname, p) for p in programs}
-        if basename and basename in filename:
+        paths = {p: dirname / p for p in programs}
+        if basename is not None and filename is not None and basename in filename:
             for p in programs:
-                path = os.path.join(dirname, filename.replace(basename, p))
-                if os.path.exists(path):
+                path = dirname / filename.replace(basename, p)
+                if path.exists():
                     paths[p] = path
         if basename:
             paths[basename] = location
         return paths
 
-    _version_cache, _features_cache = {None: None}, {}
+    _features_cache = {}
+    _version_cache: dict[Path | None, str | bool | None] = {None: None}
 
     def _get_ffmpeg_version(self, prog):
         path = self._paths.get(prog)
+        if path is not None and path != '':
+            path = Path(path)
         if path in self._version_cache:
             return self._version_cache[path], self._features_cache.get(path, {})
         out = _get_exe_version_output(path, ['-bsfs'])
@@ -144,7 +156,8 @@ class FFmpegPostProcessor(PostProcessor):
                 mobj = re.match(regex, ver)
                 if mobj:
                     ver = mobj.group(1)
-        self._version_cache[path] = ver
+        if path is not None and path != '' and ver:
+            self._version_cache[path] = ver
         if prog != 'ffmpeg' or not out:
             return ver, {}
 
@@ -176,9 +189,11 @@ class FFmpegPostProcessor(PostProcessor):
         basename, version, features = next(filter(
             lambda x: x[1], ((p, *self._get_ffmpeg_version(p)) for p in executables)), (None, None, {}))
         if kind == 'ffmpeg':
-            self.basename, self._features = basename, features
+            object.__setattr__(self, 'basename', basename)
+            self._features = features
         else:
-            self.probe_basename = basename
+            object.__setattr__(self, 'probe_basename', basename)
+            self._features = features
         return version
 
     @functools.cached_property
@@ -198,7 +213,10 @@ class FFmpegPostProcessor(PostProcessor):
 
     @property
     def executable(self):
-        return self._paths.get(self.basename)
+        basename = self.basename
+        if not isinstance(basename, (str, Path)):
+            return None
+        return self._paths.get(basename)
 
     @property
     def probe_available(self):
@@ -206,7 +224,10 @@ class FFmpegPostProcessor(PostProcessor):
 
     @property
     def probe_executable(self):
-        return self._paths.get(self.probe_basename)
+        basename = self.probe_basename
+        if not isinstance(basename, (str, Path)):
+            return None
+        return self._paths.get(basename)
 
     @staticmethod
     def stream_copy_opts(copy=True, *, ext=None):
@@ -248,6 +269,10 @@ class FFmpegPostProcessor(PostProcessor):
         except OSError:
             return None
         output = stdout if use_ffprobe else stderr
+        if isinstance(output, bytes):
+            output = output.decode('utf-8', 'replace')
+        if not isinstance(output, str):
+            return None
         if use_ffprobe:
             audio_codec = None
             for line in output.split('\n'):
@@ -294,8 +319,9 @@ class FFmpegPostProcessor(PostProcessor):
         return num, len(streams)
 
     def _fixup_chapters(self, info):
-        last_chapter = traverse_obj(info, ('chapters', -1))
-        if last_chapter and not last_chapter.get('end_time'):
+        chapters = info.get('chapters')
+        last_chapter = chapters[-1] if chapters else None
+        if isinstance(last_chapter, dict) and not last_chapter.get('end_time'):
             last_chapter['end_time'] = self._get_real_video_duration(info['filepath'])
 
     def _get_real_video_duration(self, filepath, fatal=True):
@@ -325,7 +351,7 @@ class FFmpegPostProcessor(PostProcessor):
         self.check_version()
 
         oldest_mtime = min(
-            os.stat(path).st_mtime for path, _ in input_path_opts if path)
+            Path(path).stat().st_mtime for path, _ in input_path_opts if path)
 
         cmd = [self.executable, '-y']
         # avconv does not have repeat option
@@ -383,8 +409,8 @@ class FFmpegPostProcessor(PostProcessor):
         return string[:-1] if string[-1] == "'" else string + "'"
 
     def force_keyframes(self, filename, timestamps):
-        timestamps = orderedSet(timestamps)
-        if timestamps[0] == 0:
+        timestamps = list(orderedSet(timestamps))
+        if timestamps and timestamps[0] == 0:
             timestamps = timestamps[1:]
         keyframe_file = prepend_extension(filename, 'keyframes.temp')
         self.to_screen(f'Re-encoding "{filename}" with appropriate keyframes')
@@ -497,7 +523,7 @@ class FFmpegExtractAudioPP(FFmpegPostProcessor):
         else:
             # We convert the audio (lossy if codec is lossy)
             extension, acodec, more_opts = ACODECS[target_format]
-            if acodec == 'aac' and self._features.get('fdk'):
+            if acodec == 'aac' and isinstance(self._features, dict) and self._features.get('fdk'):
                 acodec, more_opts = 'libfdk_aac', []
 
         more_opts = list(more_opts)
@@ -505,6 +531,7 @@ class FFmpegExtractAudioPP(FFmpegPostProcessor):
             more_opts = self._quality_args(acodec)
 
         temp_path = new_path = replace_extension(path, extension, information['ext'])
+        orig_path = Path(orig_path)
 
         if new_path == path:
             if acodec == 'copy':
@@ -512,16 +539,16 @@ class FFmpegExtractAudioPP(FFmpegPostProcessor):
                 return [], information
             orig_path = prepend_extension(path, 'orig')
             temp_path = prepend_extension(path, 'temp')
-        if (self._nopostoverwrites and os.path.exists(new_path)
-                and os.path.exists(orig_path)):
+        if (self._nopostoverwrites and new_path.exists()
+                and orig_path.exists()):
             self.to_screen(f'Post-process file {new_path} exists, skipping')
             return [], information
 
         self.to_screen(f'Destination: {new_path}')
         self.run_ffmpeg(path, temp_path, acodec, more_opts)
 
-        os.replace(path, orig_path)
-        os.replace(temp_path, new_path)
+        Path(path).replace(orig_path)
+        temp_path.replace(new_path)
         information['filepath'] = new_path
         information['ext'] = extension
 
@@ -552,20 +579,20 @@ class FFmpegVideoConvertorPP(FFmpegPostProcessor):
             yield from ('-c:v', 'libxvid', '-vtag', 'XVID')
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        filename, source_ext = info['filepath'], info['ext'].lower()
+    def run(self, information):
+        filename, source_ext = information['filepath'], information['ext'].lower()
         target_ext, _skip_msg = resolve_mapping(source_ext, self.mapping)
         if _skip_msg:
             self.to_screen(f'Not {self._ACTION} media file "{filename}"; {_skip_msg}')
-            return [], info
+            return [], information
 
         outpath = replace_extension(filename, target_ext, source_ext)
         self.to_screen(f'{self._ACTION.title()} video from {source_ext} to {target_ext}; Destination: {outpath}')
         self.run_ffmpeg(filename, outpath, self._options(target_ext))
 
-        info['filepath'] = outpath
-        info['format'] = info['ext'] = target_ext
-        return [filename], info
+        information['filepath'] = outpath
+        information['format'] = information['ext'] = target_ext
+        return [filename], information
 
 
 class FFmpegVideoRemuxerPP(FFmpegVideoConvertorPP):
@@ -584,34 +611,37 @@ class FFmpegEmbedSubtitlePP(FFmpegPostProcessor):
         self._already_have_subtitle = already_have_subtitle
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        if info['ext'] not in self.SUPPORTED_EXTS:
+    def run(self, information):
+        if information['ext'] not in self.SUPPORTED_EXTS:
             self.to_screen(f'Subtitles can only be embedded in {", ".join(self.SUPPORTED_EXTS)} files')
-            return [], info
-        subtitles = info.get('requested_subtitles')
+            return [], information
+        subtitles = information.get('requested_subtitles')
         if not subtitles:
             self.to_screen('There aren\'t any subtitles to embed')
-            return [], info
+            return [], information
 
-        filename = info['filepath']
+        filename = information['filepath']
 
         # Disabled temporarily. There needs to be a way to override this
         # in case of duration actually mismatching in extractor
         # See: https://github.com/yt-dlp/yt-dlp/issues/1870, https://github.com/yt-dlp/yt-dlp/issues/1385
         '''
-        if info.get('duration') and not info.get('__real_download') and self._duration_mismatch(
-                self._get_real_video_duration(filename, False), info['duration']):
+        if information.get('duration') and not information.get('__real_download') and self._duration_mismatch(
+                self._get_real_video_duration(filename, False), information['duration']):
             self.to_screen(f'Skipping {self.pp_key()} since the real and expected durations mismatch')
-            return [], info
+            return [], information
         '''
 
-        ext = info['ext']
+        ext = information['ext']
         sub_langs, sub_names, sub_filenames = [], [], []
         webm_vtt_warn = False
         mp4_ass_warn = False
 
         for lang, sub_info in subtitles.items():
-            if not os.path.exists(sub_info.get('filepath', '')):
+            filepath = sub_info.get('filepath', '')
+            if filepath:
+                filepath = Path(filepath)
+            if not filepath or not filepath.exists():
                 self.report_warning(f'Skipping embedding {lang} subtitle because the file is missing')
                 continue
             sub_ext = sub_info['ext']
@@ -630,12 +660,12 @@ class FFmpegEmbedSubtitlePP(FFmpegPostProcessor):
                 self.report_warning('ASS subtitles cannot be properly embedded in mp4 files; expect issues')
 
         if not sub_langs:
-            return [], info
+            return [], information
 
         input_files = [filename, *sub_filenames]
 
         opts = [
-            *self.stream_copy_opts(ext=info['ext']),
+            *self.stream_copy_opts(ext=information['ext']),
             # Don't copy the existing subtitles, we may be running the
             # postprocessor a second time
             '-map', '-0:s',
@@ -651,10 +681,10 @@ class FFmpegEmbedSubtitlePP(FFmpegPostProcessor):
         temp_filename = prepend_extension(filename, 'temp')
         self.to_screen(f'Embedding subtitles in "{filename}"')
         self.run_ffmpeg_multiple_files(input_files, temp_filename, opts)
-        os.replace(temp_filename, filename)
+        temp_filename.replace(filename)
 
         files_to_delete = [] if self._already_have_subtitle else sub_filenames
-        return files_to_delete, info
+        return files_to_delete, information
 
 
 class FFmpegMetadataPP(FFmpegPostProcessor):
@@ -673,38 +703,38 @@ class FFmpegMetadataPP(FFmpegPostProcessor):
             yield from ('-vn', '-acodec', 'copy')
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        self._fixup_chapters(info)
-        filename, metadata_filename = info['filepath'], None
+    def run(self, information):
+        self._fixup_chapters(information)
+        filename, metadata_filename = information['filepath'], None
         files_to_delete, options = [], []
-        if self._add_chapters and info.get('chapters'):
+        if self._add_chapters and information.get('chapters'):
             metadata_filename = replace_extension(filename, 'meta')
-            options.extend(self._get_chapter_opts(info['chapters'], metadata_filename))
+            options.extend(self._get_chapter_opts(information['chapters'], metadata_filename))
             files_to_delete.append(metadata_filename)
         if self._add_metadata:
-            options.extend(self._get_metadata_opts(info))
+            options.extend(self._get_metadata_opts(information))
 
         if self._add_infojson:
-            if info['ext'] in ('mkv', 'mka'):
-                infojson_filename = info.get('infojson_filename')
-                options.extend(self._get_infojson_opts(info, infojson_filename))
+            if information['ext'] in ('mkv', 'mka'):
+                infojson_filename = information.get('infojson_filename')
+                options.extend(self._get_infojson_opts(information, infojson_filename))
                 if not infojson_filename:
-                    files_to_delete.append(info.get('infojson_filename'))
+                    files_to_delete.append(information.get('infojson_filename'))
             elif self._add_infojson is True:
                 self.to_screen('The info-json can only be attached to mkv/mka files')
 
         if not options:
             self.to_screen('There isn\'t any metadata to add')
-            return [], info
+            return [], information
 
         temp_filename = prepend_extension(filename, 'temp')
         self.to_screen(f'Adding metadata to "{filename}"')
         self.run_ffmpeg_multiple_files(
             (filename, metadata_filename), temp_filename,
-            itertools.chain(self._options(info['ext']), *options))
+            itertools.chain(self._options(information['ext']), *options))
         self._delete_downloaded_files(*files_to_delete)
-        os.replace(temp_filename, filename)
-        return [], info
+        temp_filename.replace(filename)
+        return [], information
 
     @staticmethod
     def _get_chapter_opts(chapters, metadata_filename):
@@ -756,7 +786,9 @@ class FFmpegMetadataPP(FFmpegPostProcessor):
         add('season_number')
         add('episode_id', ('episode', 'episode_id'))
         add('episode_sort', 'episode_number')
-        if 'embed-metadata' in self.get_param('compat_opts', []):
+        comcat_opts = self.get_param('compat_opts', [])
+        assert comcat_opts is not None
+        if 'embed-metadata' in comcat_opts:
             add('comment', 'description')
             metadata['common'].pop('synopsis', None)
 
@@ -793,16 +825,19 @@ class FFmpegMetadataPP(FFmpegPostProcessor):
             stream_idx += stream_count
 
     def _get_infojson_opts(self, info, infofn):
-        if not infofn or not os.path.exists(infofn):
+        if not infofn or not Path(infofn).exists():
             if self._add_infojson is not True:
                 return
+            downloader = self._downloader
+            if downloader is None:
+                return
             infofn = infofn or '%s.temp' % (
-                self._downloader.prepare_filename(info, 'infojson')
-                or replace_extension(self._downloader.prepare_filename(info), 'info.json', info['ext']))
-            if not self._downloader._ensure_dir_exists(infofn):
+                downloader.prepare_filename(info, 'infojson')
+                or replace_extension(downloader.prepare_filename(info), 'info.json', info['ext']))
+            if not downloader._ensure_dir_exists(infofn):
                 return
             self.write_debug(f'Writing info-json to: {infofn}')
-            write_json_file(self._downloader.sanitize_info(info, self.get_param('clean_infojson', True)), infofn)
+            write_json_file(downloader.sanitize_info(info, self.get_param('clean_infojson', True)), infofn)
             info['infojson_filename'] = infofn
 
         old_stream, new_stream = self.get_stream_number(info['filepath'], ('tags', 'mimetype'), 'application/json')
@@ -821,12 +856,12 @@ class FFmpegMergerPP(FFmpegPostProcessor):
     SUPPORTED_EXTS = MEDIA_EXTENSIONS.common_video
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        filename = info['filepath']
+    def run(self, information):
+        filename = information['filepath']
         temp_filename = prepend_extension(filename, 'temp')
         args = ['-c', 'copy']
         audio_streams = 0
-        for (i, fmt) in enumerate(info['requested_formats']):
+        for (i, fmt) in enumerate(information['requested_formats']):
             if fmt.get('acodec') != 'none':
                 args.extend(['-map', f'{i}:a:0'])
                 aac_fixup = fmt['protocol'].startswith('m3u8') and self.get_audio_codec(fmt['filepath']) == 'aac'
@@ -836,9 +871,9 @@ class FFmpegMergerPP(FFmpegPostProcessor):
             if fmt.get('vcodec') != 'none':
                 args.extend(['-map', f'{i}:v:0'])
         self.to_screen(f'Merging formats into "{filename}"')
-        self.run_ffmpeg_multiple_files(info['__files_to_merge'], temp_filename, args)
-        os.rename(temp_filename, filename)
-        return info['__files_to_merge'], info
+        self.run_ffmpeg_multiple_files(information['__files_to_merge'], temp_filename, args)
+        temp_filename.rename(filename)
+        return information['__files_to_merge'], information
 
     def can_merge(self):
         # TODO: figure out merge-capable ffmpeg version
@@ -852,25 +887,25 @@ class FFmpegFixupPostProcessor(FFmpegPostProcessor):
         self.to_screen(f'{msg} of "{filename}"')
         self.run_ffmpeg(filename, temp_filename, options)
 
-        os.replace(temp_filename, filename)
+        temp_filename.replace(filename)
 
 
 class FFmpegFixupStretchedPP(FFmpegFixupPostProcessor):
     @PostProcessor._restrict_to(images=False, audio=False)
-    def run(self, info):
-        stretched_ratio = info.get('stretched_ratio')
+    def run(self, information):
+        stretched_ratio = information.get('stretched_ratio')
         if stretched_ratio not in (None, 1):
-            self._fixup('Fixing aspect ratio', info['filepath'], [
+            self._fixup('Fixing aspect ratio', information['filepath'], [
                 *self.stream_copy_opts(), '-aspect', f'{stretched_ratio:f}'])
-        return [], info
+        return [], information
 
 
 class FFmpegFixupM4aPP(FFmpegFixupPostProcessor):
     @PostProcessor._restrict_to(images=False, video=False)
-    def run(self, info):
-        if info.get('container') == 'm4a_dash':
-            self._fixup('Correcting container', info['filepath'], [*self.stream_copy_opts(), '-f', 'mp4'])
-        return [], info
+    def run(self, information):
+        if information.get('container') == 'm4a_dash':
+            self._fixup('Correcting container', information['filepath'], [*self.stream_copy_opts(), '-f', 'mp4'])
+        return [], information
 
 
 class FFmpegFixupM3u8PP(FFmpegFixupPostProcessor):
@@ -886,14 +921,14 @@ class FFmpegFixupM3u8PP(FFmpegFixupPostProcessor):
             yield traverse_obj(metadata, ('format', 'format_name'), casesense=False) == 'mpegts'
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        if all(self._needs_fixup(info)):
+    def run(self, information):
+        if all(self._needs_fixup(information)):
             args = ['-f', 'mp4']
-            if self.get_audio_codec(info['filepath']) == 'aac':
+            if self.get_audio_codec(information['filepath']) == 'aac':
                 args.extend(['-bsf:a', 'aac_adtstoasc'])
-            self._fixup('Fixing MPEG-TS in MP4 container', info['filepath'], [
+            self._fixup('Fixing MPEG-TS in MP4 container', information['filepath'], [
                 *self.stream_copy_opts(), *args])
-        return [], info
+        return [], information
 
 
 class FFmpegFixupTimestampPP(FFmpegFixupPostProcessor):
@@ -905,27 +940,27 @@ class FFmpegFixupTimestampPP(FFmpegFixupPostProcessor):
         self.trim = str(trim)
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
+    def run(self, information):
         # self.check_version() fully initializes the PP and raises if ffmpeg is not found
         self.check_version()
-        if not self._features.get('setts'):
+        if not isinstance(self._features, dict) or not self._features.get('setts'):
             self.report_warning(
                 'A re-encode is needed to fix timestamps in older versions of ffmpeg. '
                 'Please install ffmpeg 4.4 or later to fixup without re-encoding')
             opts = ['-vf', 'setpts=PTS-STARTPTS']
         else:
             opts = ['-c', 'copy', '-bsf', 'setts=ts=TS-STARTPTS']
-        self._fixup('Fixing frame timestamp', info['filepath'], [*opts, *self.stream_copy_opts(False), '-ss', self.trim])
-        return [], info
+        self._fixup('Fixing frame timestamp', information['filepath'], [*opts, *self.stream_copy_opts(False), '-ss', self.trim])
+        return [], information
 
 
 class FFmpegCopyStreamPP(FFmpegFixupPostProcessor):
     MESSAGE = 'Copying stream'
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        self._fixup(self.MESSAGE, info['filepath'], self.stream_copy_opts())
-        return [], info
+    def run(self, information):
+        self._fixup(self.MESSAGE, information['filepath'], self.stream_copy_opts())
+        return [], information
 
 
 class FFmpegFixupDurationPP(FFmpegCopyStreamPP):
@@ -943,19 +978,22 @@ class FFmpegSubtitlesConvertorPP(FFmpegPostProcessor):
         super().__init__(downloader)
         self.format = format
 
-    def run(self, info):
-        subs = info.get('requested_subtitles')
+    def run(self, information):
+        subs = information.get('requested_subtitles')
         new_ext = self.format
         new_format = new_ext
         if new_format == 'vtt':
             new_format = 'webvtt'
         if subs is None:
             self.to_screen('There aren\'t any subtitles to convert')
-            return [], info
+            return [], information
         self.to_screen('Converting subtitles')
         sub_filenames = []
         for lang, sub in subs.items():
-            if not os.path.exists(sub.get('filepath', '')):
+            filepath = sub.get('filepath', '')
+            if filepath:
+                filepath = Path(filepath)
+            if not filepath or not filepath.exists():
                 self.report_warning(f'Skipping embedding {lang} subtitle because the file is missing')
                 continue
             ext = sub['ext']
@@ -1006,10 +1044,10 @@ class FFmpegSubtitlesConvertorPP(FFmpegPostProcessor):
                     'filepath': new_file,
                 }
 
-            info['__files_to_move'][new_file] = replace_extension(
-                info['__files_to_move'][sub['filepath']], new_ext)
+            information['__files_to_move'][new_file] = replace_extension(
+                information['__files_to_move'][sub['filepath']], new_ext)
 
-        return sub_filenames, info
+        return sub_filenames, information
 
 
 class FFmpegSplitChaptersPP(FFmpegPostProcessor):
@@ -1025,11 +1063,13 @@ class FFmpegSplitChaptersPP(FFmpegPostProcessor):
             'section_start': chapter.get('start_time'),
             'section_end': chapter.get('end_time'),
         })
-        return self._downloader.prepare_filename(info, 'chapter')
+        downloader = self._get_downloader()
+        return downloader.prepare_filename(info, 'chapter')
 
     def _ffmpeg_args_for_chapter(self, number, chapter, info):
         destination = self._prepare_filename(number, chapter, info)
-        if not self._downloader._ensure_dir_exists(destination):
+        downloader = self._get_downloader()
+        if not downloader._ensure_dir_exists(destination):
             return
 
         chapter['filepath'] = destination
@@ -1040,23 +1080,26 @@ class FFmpegSplitChaptersPP(FFmpegPostProcessor):
              '-t', str(chapter['end_time'] - chapter['start_time'])])
 
     @PostProcessor._restrict_to(images=False)
-    def run(self, info):
-        self._fixup_chapters(info)
-        chapters = info.get('chapters') or []
+    def run(self, information):
+        self._fixup_chapters(information)
+        chapters = information.get('chapters') or []
         if not chapters:
             self.to_screen('Chapter information is unavailable')
-            return [], info
+            return [], information
 
-        in_file = info['filepath']
+        in_file = information['filepath']
         if self._force_keyframes and len(chapters) > 1:
             in_file = self.force_keyframes(in_file, (c['start_time'] for c in chapters))
         self.to_screen(f'Splitting video by chapters; {len(chapters)} chapters found')
         for idx, chapter in enumerate(chapters):
-            destination, opts = self._ffmpeg_args_for_chapter(idx + 1, chapter, info)
+            chapter_args = self._ffmpeg_args_for_chapter(idx + 1, chapter, information)
+            if not chapter_args:
+                continue
+            destination, opts = chapter_args
             self.real_run_ffmpeg([(in_file, opts)], [(destination, self.stream_copy_opts())])
-        if in_file != info['filepath']:
+        if in_file != information['filepath']:
             self._delete_downloaded_files(in_file, msg=None)
-        return [], info
+        return [], information
 
 
 class FFmpegThumbnailsConvertorPP(FFmpegPostProcessor):
@@ -1073,13 +1116,13 @@ class FFmpegThumbnailsConvertorPP(FFmpegPostProcessor):
         return imghdr.what(path) == 'webp'
 
     def fixup_webp(self, info, idx=-1):
-        thumbnail_filename = info['thumbnails'][idx]['filepath']
-        _, thumbnail_ext = os.path.splitext(thumbnail_filename)
+        thumbnail_filename = Path(info['thumbnails'][idx]['filepath'])
+        thumbnail_ext = thumbnail_filename.suffix
         if thumbnail_ext:
             if thumbnail_ext.lower() != '.webp' and imghdr.what(thumbnail_filename) == 'webp':
                 self.to_screen(f'Correcting thumbnail "{thumbnail_filename}" extension to webp')
                 webp_filename = replace_extension(thumbnail_filename, 'webp')
-                os.replace(thumbnail_filename, webp_filename)
+                thumbnail_filename.replace(webp_filename)
                 info['thumbnails'][idx]['filepath'] = webp_filename
                 info['__files_to_move'][webp_filename] = replace_extension(
                     info['__files_to_move'].pop(thumbnail_filename), 'webp')
@@ -1094,24 +1137,25 @@ class FFmpegThumbnailsConvertorPP(FFmpegPostProcessor):
         thumbnail_conv_filename = replace_extension(thumbnail_filename, target_ext)
 
         self.to_screen(f'Converting thumbnail "{thumbnail_filename}" to {target_ext}')
-        _, source_ext = os.path.splitext(thumbnail_filename)
+        source_ext = Path(thumbnail_filename).suffix
         self.real_run_ffmpeg(
             [(thumbnail_filename, [] if source_ext == '.gif' else ['-f', 'image2', '-pattern_type', 'none'])],
             [(thumbnail_conv_filename, self._options(target_ext))])
         return thumbnail_conv_filename
 
-    def run(self, info):
+    def run(self, information):
         files_to_delete = []
         has_thumbnail = False
 
-        for idx, thumbnail_dict in enumerate(info.get('thumbnails') or []):
+        for idx, thumbnail_dict in enumerate(information.get('thumbnails') or []):
             original_thumbnail = thumbnail_dict.get('filepath')
             if not original_thumbnail:
                 continue
             has_thumbnail = True
-            self.fixup_webp(info, idx)
+            self.fixup_webp(information, idx)
             original_thumbnail = thumbnail_dict['filepath']  # Path can change during fixup
-            thumbnail_ext = os.path.splitext(original_thumbnail)[1][1:].lower()
+            original_thumbnail = Path(original_thumbnail)
+            thumbnail_ext = original_thumbnail.suffix.lower()[1:]
             if thumbnail_ext == 'jpeg':
                 thumbnail_ext = 'jpg'
             target_ext, _skip_msg = resolve_mapping(thumbnail_ext, self.mapping)
@@ -1120,12 +1164,12 @@ class FFmpegThumbnailsConvertorPP(FFmpegPostProcessor):
                 continue
             thumbnail_dict['filepath'] = self.convert_thumbnail(original_thumbnail, target_ext)
             files_to_delete.append(original_thumbnail)
-            info['__files_to_move'][thumbnail_dict['filepath']] = replace_extension(
-                info['__files_to_move'][original_thumbnail], target_ext)
+            information['__files_to_move'][thumbnail_dict['filepath']] = replace_extension(
+                information['__files_to_move'][original_thumbnail], target_ext)
 
         if not has_thumbnail:
             self.to_screen('There aren\'t any thumbnails to convert')
-        return files_to_delete, info
+        return files_to_delete, information
 
 
 class FFmpegConcatPP(FFmpegPostProcessor):
@@ -1135,16 +1179,20 @@ class FFmpegConcatPP(FFmpegPostProcessor):
 
     def _get_codecs(self, file):
         codecs = traverse_obj(self.get_metadata_object(file), ('streams', ..., 'codec_name'))
+        assert isinstance(codecs, (list, dict))
         self.write_debug(f'Codecs = {", ".join(codecs)}')
         return tuple(codecs)
 
     def concat_files(self, in_files, out_file):
-        if not self._downloader._ensure_dir_exists(out_file):
+        downloader = self._get_downloader()
+        if not downloader._ensure_dir_exists(out_file):
             return
         if len(in_files) == 1:
-            if os.path.realpath(in_files[0]) != os.path.realpath(out_file):
-                self.to_screen(f'Moving "{in_files[0]}" to "{out_file}"')
-            os.replace(in_files[0], out_file)
+            first_file = Path(in_files[0])
+            out_file = Path(out_file)
+            if first_file.resolve() != out_file.resolve():
+                self.to_screen(f'Moving "{first_file}" to "{out_file}"')
+            first_file.replace(out_file)
             return []
 
         if len(set(map(self._get_codecs, in_files))) > 1:
@@ -1157,26 +1205,29 @@ class FFmpegConcatPP(FFmpegPostProcessor):
         return in_files
 
     @PostProcessor._restrict_to(images=False, simulated=False)
-    def run(self, info):
-        entries = info.get('entries') or []
-        if not any(entries) or (self._only_multi_video and info['_type'] != 'multi_video'):
-            return [], info
+    def run(self, information):
+        entries = information.get('entries') or []
+        if not any(entries) or (self._only_multi_video and information['_type'] != 'multi_video'):
+            return [], information
         elif traverse_obj(entries, (..., lambda k, v: k == 'requested_downloads' and len(v) > 1)):
             raise PostProcessingError('Concatenation is not supported when downloading multiple separate formats')
 
         in_files = traverse_obj(entries, (..., 'requested_downloads', 0, 'filepath')) or []
+        assert isinstance(in_files, (list, dict))
         if len(in_files) < len(entries):
             raise PostProcessingError('Aborting concatenation because some downloads failed')
 
         exts = traverse_obj(entries, (..., 'requested_downloads', 0, 'ext'), (..., 'ext'))
+        downloader = self._get_downloader()
+        assert isinstance(exts, (list, dict))
         ie_copy = collections.ChainMap({'ext': exts[0] if len(set(exts)) == 1 else 'mkv'},
-                                       info, self._downloader._playlist_infodict(info))
-        out_file = self._downloader.prepare_filename(ie_copy, 'pl_video')
+                                       information, downloader._playlist_infodict(information))
+        out_file = downloader.prepare_filename(ie_copy, 'pl_video')
 
         files_to_delete = self.concat_files(in_files, out_file)
 
-        info['requested_downloads'] = [{
+        information['requested_downloads'] = [{
             'filepath': out_file,
             'ext': ie_copy['ext'],
         }]
-        return files_to_delete, info
+        return files_to_delete, information
