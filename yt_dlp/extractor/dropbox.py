@@ -1,5 +1,5 @@
 import base64
-import os.path
+import pathlib
 import re
 import urllib.parse
 
@@ -8,7 +8,6 @@ from ..utils import (
     ExtractorError,
     update_url,
     update_url_query,
-    url_basename,
     urlencode_postdata,
 )
 
@@ -49,8 +48,8 @@ class DropboxIE(InfoExtractor):
         mobj = self._match_valid_url(url)
         video_id = mobj.group('id')
         webpage = self._download_webpage(url, video_id)
-        fn = urllib.parse.unquote(url_basename(url))
-        title = os.path.splitext(fn)[0]
+        fn = urllib.parse.unquote(pathlib.PurePosixPath(url).name)
+        title = pathlib.Path(fn).stem
         content_id = None
 
         for part in self._yield_decoded_parts(webpage):
