@@ -13,6 +13,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from zipimport import zipimporter
+from pathlib import Path
 
 from .networking import Request
 from .networking.exceptions import HTTPError, network_exceptions
@@ -70,12 +71,14 @@ def _get_variant_and_executable_path():
             return 'linux_static_exe', static_exe_path
 
         # We know it's a PyInstaller bundle, but is it "onedir" or "onefile"?
+        meipass_path = Path(sys._MEIPASS).resolve()
+        parent_dir = Path(path).resolve().parent
         if (
             # PyInstaller >= 6.0.0 sets sys._MEIPASS for onedir to its `_internal` subdirectory
             # Ref: https://pyinstaller.org/en/v6.0.0/CHANGES.html#incompatible-changes
-            sys._MEIPASS == f'{os.path.dirname(path)}/_internal'
+            meipass_path == parent_dir / '_internal'
             # compat: PyInstaller < 6.0.0
-            or sys._MEIPASS == os.path.dirname(path)
+            or meipass_path == parent_dir
         ):
             suffix = 'dir'
         else:
@@ -103,11 +106,13 @@ def _get_variant_and_executable_path():
 
         return f'{system_platform}{machine}_{suffix}', path
 
-    path = os.path.dirname(__file__)
+    path = Path(__file__).resolve().parent
     if isinstance(__loader__, zipimporter):
-        return 'zip', os.path.join(path, '..')
-    elif (os.path.basename(sys.argv[0]) in ('__main__.py', '-m')
-          and os.path.exists(os.path.join(path, '../.git/HEAD'))):
+        return 'zip', path.parent
+    elif (
+            Path(sys.argv[0]).name in ('__main__.py', '-m')
+            and (path.parent / '.git/HEAD').exists()
+         ):
         return 'source', path
     return 'unknown', path
 
@@ -123,7 +128,7 @@ def current_git_head():
     with contextlib.suppress(Exception):
         stdout, _, _ = Popen.run(
             ['git', 'rev-parse', '--short', 'HEAD'],
-            text=True, cwd=os.path.dirname(os.path.abspath(__file__)),
+            text=True, cwd=Path(__file__).resolve().parent,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if re.fullmatch('[0-9a-f]+', stdout.strip()):
             return stdout.strip()
@@ -218,7 +223,7 @@ def _get_outdated_warning():
 
 
 def _sha256_file(path):
-    with open(os.path.realpath(path), 'rb', buffering=0) as f:
+    with Path(path).resolve().open('rb', buffering=0) as f:
         return hashlib.file_digest(f, hashlib.sha256).hexdigest()
 
 
@@ -527,19 +532,19 @@ class Updater:
         update_label = _make_label(self.requested_repo, update_info.tag, update_info.version)
         self.ydl.to_screen(f'Updating to {update_label} ...')
 
-        directory = os.path.dirname(self.filename)
+        directory = self.filename.parent
         if not os.access(self.filename, os.W_OK):
             return self._report_permission_error(self.filename)
         elif not os.access(directory, os.W_OK):
             return self._report_permission_error(directory)
 
-        new_filename, old_filename = f'{self.filename}.new', f'{self.filename}.old'
+        new_filename, old_filename = Path(f'{self.filename}.new'), Path(f'{self.filename}.old')
         if detect_variant() == 'zip':  # Can be replaced in-place
             new_filename, old_filename = self.filename, None
 
         try:
-            if os.path.exists(old_filename or ''):
-                os.remove(old_filename)
+            if old_filename is not None:
+                old_filename.unlink(missing_ok=True)
         except OSError:
             return self._report_error('Unable to remove the old version')
 
@@ -557,23 +562,24 @@ class Updater:
             return self._report_network_error('verify the new executable', tag=update_info.tag)
 
         try:
-            with open(new_filename, 'wb') as outf:
+            with new_filename.open('wb') as outf:
                 outf.write(newcontent)
         except OSError:
             return self._report_permission_error(new_filename)
 
+        mask = self.filename.stat().st_mode
+
         if old_filename:
-            mask = os.stat(self.filename).st_mode
             try:
-                os.rename(self.filename, old_filename)
+                self.filename.rename(old_filename)
             except OSError:
                 return self._report_error('Unable to move current version')
 
             try:
-                os.rename(new_filename, self.filename)
+                new_filename.rename(self.filename)
             except OSError:
                 self._report_error('Unable to overwrite current version')
-                return os.rename(old_filename, self.filename)
+                return old_filename.rename(self.filename)
 
         variant = detect_variant()
         if variant.startswith('win'):
@@ -581,12 +587,12 @@ class Updater:
                             shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif old_filename:
             try:
-                os.remove(old_filename)
+                old_filename.unlink()
             except OSError:
                 self._report_error('Unable to remove the old version')
 
             try:
-                os.chmod(self.filename, mask)
+                self.filename.chmod(mask)
             except OSError:
                 return self._report_error(
                     f'Unable to set permissions. Run: sudo chmod a+rx {shell_quote(self.filename)}')
@@ -597,7 +603,7 @@ class Updater:
     @functools.cached_property
     def filename(self):
         """Filename of the executable"""
-        return os.path.realpath(_get_variant_and_executable_path()[1])
+        return Path(_get_variant_and_executable_path()[1]).resolve()
 
     @functools.cached_property
     def cmd(self):
