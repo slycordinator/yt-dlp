@@ -44,6 +44,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from _typeshed import OpenTextMode
 
 from . import traversal
 
@@ -192,9 +197,12 @@ def preferredencoding():
 def write_json_file(obj, fn):
     """ Encode obj as JSON and write it to fn, atomically if possible """
 
+    fn = Path(fn)
     tf = tempfile.NamedTemporaryFile(
-        prefix=f'{os.path.basename(fn)}.', dir=os.path.dirname(fn),
+        prefix=f'{fn.name}.', dir=fn.parent,
         suffix='.tmp', delete=False, mode='w', encoding='utf-8')
+
+    tf_file = Path(tf.name)
 
     try:
         with tf:
@@ -203,15 +211,15 @@ def write_json_file(obj, fn):
             # Need to remove existing file on Windows, else os.rename raises
             # WindowsError or FileExistsError.
             with contextlib.suppress(OSError):
-                os.unlink(fn)
+                fn.unlink()
         with contextlib.suppress(OSError):
             mask = os.umask(0)
             os.umask(mask)
-            os.chmod(tf.name, 0o666 & ~mask)
-        os.rename(tf.name, fn)
+            tf_file.chmod(0o666 & ~mask)
+        tf_file.rename(fn)
     except Exception:
         with contextlib.suppress(OSError):
-            os.remove(tf.name)
+            tf_file.unlink()
         raise
 
 
@@ -709,8 +717,9 @@ def _sanitize_path_parts(parts):
     return sanitized_parts
 
 
-def sanitize_path(s, force=False):
+def sanitize_path(s: str | Path, force=False):
     """Sanitizes and normalizes path on Windows"""
+    s = str(s)
     if sys.platform != 'win32':
         if not force:
             return s
@@ -773,7 +782,7 @@ def extract_basic_auth(url):
 
 def expand_path(s):
     """Expand shell variables and ~"""
-    return os.path.expandvars(compat_expanduser(s))
+    return Path(os.path.expandvars(compat_expanduser(s)))
 
 
 def orderedSet(iterable, *, lazy=False):
@@ -902,9 +911,12 @@ class Popen(subprocess.Popen):
         super().__init__(args, *remaining, env=env, shell=shell, **kwargs, startupinfo=self._startupinfo)
 
     def __comspec(self):
-        comspec = os.environ.get('ComSpec') or os.path.join(
-            os.environ.get('SystemRoot', ''), 'System32', 'cmd.exe')
-        if os.path.isabs(comspec):
+        comspec = os.environ.get('ComSpec')
+        if comspec:
+            comspec = Path(comspec)
+        else:
+            comspec = Path(os.environ.get('SystemRoot', '')) / 'System32' / 'cmd.exe'
+        if comspec.is_absolute():
             return comspec
         raise FileNotFoundError('shell not found: neither %ComSpec% nor %SystemRoot% is set')
 
@@ -1625,7 +1637,7 @@ else:
 class locked_file:
     locked = False
 
-    def __init__(self, filename, mode, block=True, encoding=None):
+    def __init__(self, filename, mode: OpenTextMode, block=True, encoding: str | None = None):
         if mode not in {'r', 'rb', 'a', 'ab', 'w', 'wb'}:
             raise NotImplementedError(mode)
         self.mode, self.block = mode, block
@@ -1999,7 +2011,7 @@ def get_domain(url):
     return remove_start(urllib.parse.urlparse(url).netloc, 'www.') or None
 
 
-def url_basename(url):
+def url_basename(url: str):
     path = urllib.parse.urlparse(url).path
     return path.strip('/').split('/')[-1]
 
@@ -2151,15 +2163,16 @@ def parse_duration(s):
 
 
 def _change_extension(prepend, filename, ext, expected_real_ext=None, *, _allowed_exts=()):
-    name, real_ext = os.path.splitext(filename)
+    filename = Path(filename)
+    name, real_ext = filename.with_suffix(''), filename.suffix
 
     if not expected_real_ext or real_ext[1:] == expected_real_ext:
         filename = name
         if prepend and real_ext:
             _UnsafeExtensionError.sanitize_extension(ext, prepend=True, _allowed_exts=_allowed_exts)
-            return f'{filename}.{ext}{real_ext}'
+            return Path(f'{filename}.{ext}{real_ext}')
 
-    return f'{filename}.{_UnsafeExtensionError.sanitize_extension(ext, _allowed_exts=_allowed_exts)}'
+    return Path(f'{filename}.{_UnsafeExtensionError.sanitize_extension(ext, _allowed_exts=_allowed_exts)}')
 
 
 prepend_extension = functools.partial(_change_extension, True)
@@ -4493,7 +4506,7 @@ def write_xattr(path, key, value):
     # http://en.wikipedia.org/wiki/NTFS#Alternate_data_streams_.28ADS.29
     if os.name == 'nt':
         assert ':' not in key
-        assert os.path.exists(path)
+        assert Path(path).exists()
 
         try:
             with open(f'{path}:{key}', 'wb') as f:
@@ -4694,33 +4707,36 @@ def clean_podcast_url(url):
 
 
 def make_parent_dirs(path):
-    if dir_name := os.path.dirname(path):
-        os.makedirs(dir_name, exist_ok=True)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
 
 
 def get_executable_path():
     from ..update import _get_variant_and_executable_path
 
-    return os.path.dirname(os.path.abspath(_get_variant_and_executable_path()[1]))
+    return Path(_get_variant_and_executable_path()[1]).resolve().parent
 
 
-def get_user_config_dirs(package_name):
+def get_user_config_dirs(package_name: str):
     # .config (e.g. ~/.config/package_name)
-    xdg_config_home = os.getenv('XDG_CONFIG_HOME') or compat_expanduser('~/.config')
-    yield os.path.join(xdg_config_home, package_name)
+    xdg_config_home = os.getenv('XDG_CONFIG_HOME')
+    if xdg_config_home:
+        xdg_config_home = Path(xdg_config_home)
+    else:
+        xdg_config_home = Path.home() / 'config'
+    yield xdg_config_home / package_name
 
     # appdata (%APPDATA%/package_name)
     appdata_dir = os.getenv('appdata')
     if appdata_dir:
-        yield os.path.join(appdata_dir, package_name)
+        yield Path(appdata_dir) / package_name
 
     # home (~/.package_name)
-    yield os.path.join(compat_expanduser('~'), f'.{package_name}')
+    yield Path.home() / f'.{package_name}'
 
 
-def get_system_config_dirs(package_name):
+def get_system_config_dirs(package_name: str):
     # /etc/package_name
-    yield os.path.join('/etc', package_name)
+    yield Path('/etc') / package_name
 
 
 def time_seconds(**kwargs):
@@ -4895,14 +4911,16 @@ class Config:
 
     def init(self, args=None, filename=None):
         assert not self.__initialized
+        if filename is not None:
+            filename = Path(filename)
         self.own_args, self.filename = args, filename
         return self.load_configs()
 
     def load_configs(self):
-        directory = ''
+        directory: Path | None = None
         if self.filename:
-            location = os.path.realpath(self.filename)
-            directory = os.path.dirname(location)
+            location = self.filename.resolve()
+            directory = location.parent
             if location in self._loaded_paths:
                 return False
             self._loaded_paths.add(location)
@@ -4912,15 +4930,17 @@ class Config:
         self.parsed_args = self.own_args
         for location in opts.config_locations or []:
             if location == '-':
+                location = Path(location)
                 if location in self._loaded_paths:
                     continue
                 self._loaded_paths.add(location)
                 self.append_config(shlex.split(read_stdin('options'), comments=True), label='stdin')
                 continue
-            location = os.path.join(directory, expand_path(location))
-            if os.path.isdir(location):
-                location = os.path.join(location, 'yt-dlp.conf')
-            if not os.path.exists(location):
+            assert directory is not None
+            location = directory / expand_path(location)
+            if location.is_dir():
+                location = location / 'yt-dlp.conf'
+            if not location.exists():
                 self.parser.error(f'config location {location} does not exist')
             self.append_config(self.read_file(location), location)
         return True
@@ -5641,10 +5661,10 @@ def _request_dump_filename(url, video_id, data=None, trim_length=None):
     # Working around MAX_PATH limitation on Windows (see
     # http://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx)
     if os.name == 'nt':
-        absfilepath = os.path.abspath(filename)
+        absfilepath = str(Path(filename).resolve())
         if len(absfilepath) > 259:
             filename = fR'\\?\{absfilepath}'
-    return filename
+    return Path(filename)
 
 
 # XXX: Temporary
