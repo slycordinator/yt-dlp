@@ -1,12 +1,12 @@
 import collections
 import contextlib
 import optparse
-import os.path
 import re
 import shlex
 import shutil
 import string
 import sys
+from pathlib import Path
 
 from .compat import compat_expanduser
 from .cookies import SUPPORTED_BROWSERS, SUPPORTED_KEYRINGS
@@ -40,7 +40,7 @@ from .utils import (
 from .version import CHANNEL, __version__
 
 
-def parseOpts(overrideArguments=None, ignore_config_files='if_override'):  # noqa: N803
+def parseOpts(overrideArguments=None, ignore_config_files: str | bool = 'if_override'):  # noqa: N803
     PACKAGE_NAME = 'yt-dlp'
 
     root = Config(create_parser())
@@ -48,15 +48,16 @@ def parseOpts(overrideArguments=None, ignore_config_files='if_override'):  # noq
         ignore_config_files = overrideArguments is not None
 
     def read_config(*paths):
-        path = os.path.join(*paths)
+        path = Path(*paths)
         conf = Config.read_file(path, default=None)
         if conf is not None:
             return conf, path
 
     def _load_from_config_dirs(config_dirs):
         for config_dir in config_dirs:
-            head, tail = os.path.split(config_dir)
-            assert tail == PACKAGE_NAME or config_dir == os.path.join(compat_expanduser('~'), f'.{PACKAGE_NAME}')
+            config_dir = Path(config_dir)
+            head, tail = config_dir.parent, config_dir.name
+            assert tail == PACKAGE_NAME or config_dir == Path.home() / f'.{PACKAGE_NAME}'
 
             yield read_config(head, f'{PACKAGE_NAME}.conf')
             if tail.startswith('.'):  # ~/.PACKAGE_NAME
@@ -66,6 +67,8 @@ def parseOpts(overrideArguments=None, ignore_config_files='if_override'):  # noq
 
     def add_config(label, path=None, func=None):
         """ Adds config and returns whether to continue """
+        args = None
+        current_path = None
         if root.parse_known_args()[0].ignoreconfig:
             return False
         elif func:
@@ -73,9 +76,10 @@ def parseOpts(overrideArguments=None, ignore_config_files='if_override'):  # noq
             args, current_path = next(
                 filter(None, _load_from_config_dirs(func(PACKAGE_NAME))), (None, None))
         else:
-            current_path = os.path.join(path, 'yt-dlp.conf')
-            args = Config.read_file(current_path, default=None)
-        if args is not None:
+            if path:
+                current_path = Path(path) / 'yt-dlp.conf'
+                args = Config.read_file(current_path, default=None)
+        if args is not None and current_path is not None:
             root.append_config(args, current_path, label=label)
         return True
 
