@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from .fragment import FragmentFD
 from ..postprocessor.ffmpeg import EXT_TO_OUT_FORMATS, FFmpegPostProcessor
@@ -39,6 +40,7 @@ class ExternalFD(FragmentFD):
     _CAPTURE_STDERR = True
 
     def real_download(self, filename, info_dict):
+        filename = Path(filename)
         self.report_destination(filename)
         tmpfilename = self.temp_name(filename)
         self._cookies_tempfile = None
@@ -64,8 +66,8 @@ class ExternalFD(FragmentFD):
                 'status': 'finished',
                 'elapsed': time.time() - started,
             }
-            if filename != '-':
-                fsize = os.path.getsize(tmpfilename)
+            if filename != Path('-'):
+                fsize = tmpfilename.stat().st_size
                 self.try_rename(tmpfilename, filename)
                 status.update({
                     'downloaded_bytes': fsize,
@@ -217,7 +219,7 @@ class CurlFD(ExternalFD):
         if self._curl_version >= self._MIN_VERSION_FOR_STDIN_COOKIES:
             # Supports `--cookies -`
             cmd += ['--cookie', '-']
-        elif os.path.islink('/dev/fd/0'):
+        elif Path('/dev/fd/0').is_symlink():
             cmd += ['--cookie', '/dev/fd/0']
         else:
             cookies_file = self._write_cookies()
@@ -248,7 +250,7 @@ class CurlFD(ExternalFD):
         return cmd
 
     def _call_process(self, cmd, info_dict):
-        if self._curl_version >= self._MIN_VERSION_FOR_STDIN_COOKIES or os.path.islink('/dev/fd/0'):
+        if self._curl_version >= self._MIN_VERSION_FOR_STDIN_COOKIES or Path('/dev/fd/0').is_symlink():
             # Supports `--cookies -` or reading from device file as `--cookies /dev/fd/0`
             buffer = io.StringIO()
             self.ydl.cookiejar._really_save(buffer, True, True)
@@ -306,7 +308,7 @@ class Aria2cFD(ExternalFD):
 
     @staticmethod
     def _aria2c_filename(fn):
-        return fn if os.path.isabs(fn) else f'.{os.path.sep}{fn}'
+        return str(fn) if Path(fn).is_absolute() else f'.{os.path.sep}{fn}'
 
     def _make_cmd(self, tmpfilename, info_dict):
         cmd = [self.exe, '--no-conf', '--auto-save-interval=10',
@@ -338,13 +340,14 @@ class Aria2cFD(ExternalFD):
         # See: https://github.com/yt-dlp/yt-dlp/issues/276
         # https://github.com/ytdl-org/youtube-dl/issues/20312
         # https://github.com/aria2/aria2/issues/1373
-        dn = os.path.dirname(tmpfilename)
-        if dn:
+        tmpfilename = Path(tmpfilename)
+        dn = tmpfilename.parent
+        if dn != Path('.'):
             cmd += ['--dir', self._aria2c_filename(dn) + os.path.sep]
 
         cmd += [
             '--out',
-            self._aria2c_filename(os.path.basename(tmpfilename)),
+            self._aria2c_filename(tmpfilename.name),
             '--',
             info_dict['url'],
         ]
@@ -587,7 +590,7 @@ def list_external_downloaders():
 
 def get_external_downloader(external_downloader):
     """ Given the name of the executable, see whether we support the given downloader """
-    bn = os.path.splitext(os.path.basename(external_downloader))[0]
+    bn = Path(external_downloader).stem
     return _BY_NAME.get(bn) or next((
         klass for klass in _BY_NAME.values() if klass.EXE_NAME in bn
     ), None)
