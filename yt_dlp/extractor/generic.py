@@ -1,4 +1,4 @@
-import os
+import pathlib
 import re
 import types
 import urllib.parse
@@ -1229,16 +1229,17 @@ class GenericIE(InfoExtractor):
         for video_url in orderedSet(found):
             video_url = video_url.encode().decode('unicode-escape')
             video_url = unescapeHTML(video_url)
+            assert video_url is not None
             video_url = video_url.replace('\\/', '/')
             video_url = urllib.parse.urljoin(url, video_url)
-            video_id = urllib.parse.unquote(os.path.basename(video_url))
+            video_id = urllib.parse.unquote(pathlib.PurePosixPath(video_url).name)
 
             # Sometimes, jwplayer extraction will result in a YouTube URL
             if YoutubeIE.suitable(video_url):
                 entries.append(self.url_result(video_url, 'Youtube'))
                 continue
 
-            video_id = os.path.splitext(video_id)[0]
+            video_id = pathlib.Path(video_id).stem
             headers = {
                 'referer': actual_url,
             }
