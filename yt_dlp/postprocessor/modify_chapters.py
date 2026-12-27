@@ -1,6 +1,6 @@
 import copy
 import heapq
-import os
+from pathlib import Path
 
 from .common import PostProcessor
 from .ffmpeg import FFmpegPostProcessor, FFmpegSubtitlesConvertorPP
@@ -65,10 +65,12 @@ class ModifyChaptersPP(FFmpegPostProcessor):
         # Renaming should only happen after all files are processed
         files_to_remove = []
         for in_file, out_file in in_out_files:
-            mtime = os.stat(in_file).st_mtime
+            in_file = Path(in_file)
+            out_file = Path(out_file)
+            mtime = in_file.stat().st_mtime
             uncut_file = prepend_extension(in_file, 'uncut')
-            os.replace(in_file, uncut_file)
-            os.replace(out_file, in_file)
+            in_file.replace(uncut_file)
+            out_file.replace(in_file)
             self.try_utime(in_file, mtime, mtime)
             files_to_remove.append(uncut_file)
 
@@ -113,14 +115,14 @@ class ModifyChaptersPP(FFmpegPostProcessor):
         for sub in (info.get('requested_subtitles') or {}).values():
             sub_file = sub.get('filepath')
             # The file might have been removed by --embed-subs
-            if not sub_file or not os.path.exists(sub_file):
+            if not sub_file or not Path(sub_file).exists():
                 continue
             ext = sub['ext']
             if ext not in FFmpegSubtitlesConvertorPP.SUPPORTED_EXTS:
                 self.report_warning(f'Cannot remove chapters from external {ext} subtitles; "{sub_file}" is now out of sync')
                 continue
             # TODO: create __real_download for subs?
-            yield sub_file
+            yield Path(sub_file)
 
     def _remove_marked_arrange_sponsors(self, chapters):
         # Store cuts separately, since adjacent and overlapping cuts must be merged.
