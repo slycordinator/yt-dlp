@@ -1,6 +1,8 @@
 import functools
 import json
 import os
+import typing
+from pathlib import Path
 
 from ..networking import Request
 from ..networking.exceptions import HTTPError, network_exceptions
@@ -11,6 +13,9 @@ from ..utils import (
     deprecation_warning,
 )
 from ..utils._utils import _ProgressState
+
+if typing.TYPE_CHECKING:
+    from ..YoutubeDL import YoutubeDL
 
 
 class PostProcessorMetaClass(type):
@@ -50,7 +55,7 @@ class PostProcessor(metaclass=PostProcessorMetaClass):
     with self._configuration_args.
     """
 
-    _downloader = None
+    _downloader: 'YoutubeDL | None' = None
 
     def __init__(self, downloader=None):
         self._progress_hooks = []
@@ -95,7 +100,7 @@ class PostProcessor(metaclass=PostProcessorMetaClass):
         if self._downloader:
             return self._downloader._delete_downloaded_files(*files_to_delete, **kwargs)
         for filename in set(filter(None, files_to_delete)):
-            os.remove(filename)
+            Path(filename).unlink()
 
     def get_param(self, name, default=None, *args, **kwargs):
         if self._downloader:
@@ -107,6 +112,11 @@ class PostProcessor(metaclass=PostProcessorMetaClass):
         self._downloader = downloader
         for ph in getattr(downloader, '_postprocessor_hooks', []):
             self.add_progress_hook(ph)
+
+    def _get_downloader(self) -> 'YoutubeDL':
+        if self._downloader is None:
+            raise PostProcessingError('A downloader is required for this postprocessor')
+        return self._downloader
 
     def _copy_infodict(self, info_dict):
         return getattr(self._downloader, '_copy_infodict', dict)(info_dict)
@@ -200,9 +210,10 @@ class PostProcessor(metaclass=PostProcessorMetaClass):
 
     def _download_json(self, url, *, expected_http_errors=(404,)):
         self.write_debug(f'{self.PP_NAME} query: {url}')
+        downloader = self._get_downloader()
         for retry in RetryManager(self.get_param('extractor_retries', 3), self._retry_download):
             try:
-                rsp = self._downloader.urlopen(Request(url))
+                rsp = downloader.urlopen(Request(url))
             except network_exceptions as e:
                 if isinstance(e, HTTPError) and e.status in expected_http_errors:
                     return None
